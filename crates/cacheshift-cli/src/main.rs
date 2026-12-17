@@ -246,12 +246,23 @@ fn plan_text(p: &Plan) {
 
 fn preflight_text(report: &PreflightReport) {
     println!("Prefix preflight: {} ({})", report.name, report.app_id);
-    println!("Status: {:?} | Plan: {} | Read-only", report.status, report.plan_decision);
+    println!(
+        "Status: {:?} | Plan: {} | Read-only",
+        report.status, report.plan_decision
+    );
     if let Some(path) = &report.source {
-        println!("Source: {} [{}]", path.display(), mount_text(report.source_mount.as_ref()));
+        println!(
+            "Source: {} [{}]",
+            path.display(),
+            mount_text(report.source_mount.as_ref())
+        );
     }
     if let Some(path) = &report.target {
-        println!("Proposed target: {} [{}]", path.display(), mount_text(report.target_mount.as_ref()));
+        println!(
+            "Proposed target: {} [{}]",
+            path.display(),
+            mount_text(report.target_mount.as_ref())
+        );
     }
     if let Some(tree) = &report.tree {
         println!(

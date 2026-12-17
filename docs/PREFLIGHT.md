@@ -36,3 +36,13 @@ The report does not grant write authorization. It does not check actual read/wri
 ## Validation
 
 Unit tests exercise capacity limits/overflow, ordinary files, internal and external hard links, symlinks (including a link to / and a dangling link), special files, refused paths, nested/read-only mounts and mocked process evidence. Tests use disposable directories only. Real-device candidate checks, process/mount races and all write-capable operations require additional validation before implementation of apply. Follow [the test strategy](TEST-STRATEGY.md).
+
+### Real-device disposable fixture
+
+From the repository root, choose an existing user-writable parent on the HDD and another on the SSD/NVMe (not the live game directory):
+
+```sh
+bash scripts/test-preflight-fixture.sh /path/to/hdd /path/to/ssd
+```
+
+The script creates unique, tiny directories, a synthetic AppID, one test save and Wine-shaped literal links. It invokes CacheShift against the isolated Steam-shaped root, then verifies the save, links and empty destination are unchanged. It prints a repeat command and retains the fixture directories for explicit later cleanup. Run once with Steam open to observe a conservative block, and again after voluntarily exiting Steam to test the remaining gates. Uninspectable processes or unsupported storage may still block. The test does not launch a game, create a real Proton prefix, or execute a migration.

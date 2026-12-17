@@ -71,7 +71,11 @@ impl PreflightReport {
                 (CheckState::Blocked, detail)
             }
         };
-        self.checks.push(Check { code, state, detail });
+        self.checks.push(Check {
+            code,
+            state,
+            detail,
+        });
     }
 
     fn defer(&mut self, code: &'static str, detail: &str) {
@@ -92,7 +96,10 @@ fn result(condition: bool, pass: &str, fail: &str) -> Result<String, String> {
 }
 
 fn uids(status: &str) -> Option<[u32; 4]> {
-    let mut values = status.lines().find_map(|l| l.strip_prefix("Uid:"))?.split_whitespace();
+    let mut values = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace();
     Some([
         values.next()?.parse().ok()?,
         values.next()?.parse().ok()?,
@@ -105,16 +112,26 @@ fn current_uid() -> Result<u32, String> {
     let status = fs::read_to_string("/proc/self/status").map_err(|e| e.to_string())?;
     let ids = uids(&status).ok_or("UID evidence unavailable")?;
     if ids[0] == 0 || ids.iter().any(|uid| *uid != ids[0]) {
-        return Err("Run as an unprivileged user with matching real/effective/saved/filesystem UIDs.".into());
+        return Err(
+            "Run as an unprivileged user with matching real/effective/saved/filesystem UIDs."
+                .into(),
+        );
     }
     Ok(ids[0])
 }
 
 fn runtime_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["steam", "wine", "proton", "pressure-vessel", "pv-bwrap", "pv-adverb"]
-        .into_iter()
-        .any(|prefix| name.starts_with(prefix))
+    [
+        "steam",
+        "wine",
+        "proton",
+        "pressure-vessel",
+        "pv-bwrap",
+        "pv-adverb",
+    ]
+    .into_iter()
+    .any(|prefix| name.starts_with(prefix))
 }
 
 fn runtime_environment(bytes: &[u8]) -> bool {
@@ -144,16 +161,19 @@ fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
         let status = match fs::read_to_string(path.join("status")) {
             Ok(status) => status,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(_) => return Err(format!("Process {pid} status unavailable; cannot establish runtime observation.")),
+            Err(_) => {
+                return Err(format!(
+                    "Process {pid} status unavailable; cannot establish runtime observation."
+                ))
+            }
         };
         let ids = uids(&status).ok_or("Process UID evidence unavailable")?;
         if !ids.contains(&uid) {
             continue;
         }
         if status.lines().any(|l| {
-            l.strip_prefix("State:").is_some_and(|s| {
-                s.trim_start().starts_with('Z') || s.trim_start().starts_with('X')
-            })
+            l.strip_prefix("State:")
+                .is_some_and(|s| s.trim_start().starts_with('Z') || s.trim_start().starts_with('X'))
         }) {
             continue;
         }
@@ -162,15 +182,18 @@ fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
             .find_map(|l| l.strip_prefix("Name:"))
             .ok_or("Process name evidence unavailable")?
             .trim();
-        let detected = if runtime_name(name) {
-            true
-        } else {
-            match fs::read(path.join("environ")) {
-                Ok(env) => runtime_environment(&env),
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(_) => return Err(format!("Same-user process {pid} could not be inspected; runtime state unknown.")),
-            }
-        };
+        let detected =
+            if runtime_name(name) {
+                true
+            } else {
+                match fs::read(path.join("environ")) {
+                    Ok(env) => runtime_environment(&env),
+                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                    Err(_) => return Err(format!(
+                        "Same-user process {pid} could not be inspected; runtime state unknown."
+                    )),
+                }
+            };
         if detected {
             active.push(pid);
         }
@@ -188,20 +211,28 @@ fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
 fn ordinary_directory(path: &Path) -> Result<fs::Metadata, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !meta.is_dir() || fs::canonicalize(path).ok().as_deref() != Some(path) {
-        return Err(format!("{} is not an ordinary canonical directory.", path.display()));
+        return Err(format!(
+            "{} is not an ordinary canonical directory.",
+            path.display()
+        ));
     }
     Ok(meta)
 }
 
 fn directory_identity(path: &Path) -> Option<(u64, u64)> {
-    ordinary_directory(path).ok().map(|meta| (meta.dev(), meta.ino()))
+    ordinary_directory(path)
+        .ok()
+        .map(|meta| (meta.dev(), meta.ino()))
 }
 
 fn owner_access(path: &Path, uid: u32, write: bool) -> Result<String, String> {
     let meta = ordinary_directory(path)?;
     let mode = if write { 0o300 } else { 0o500 };
     if meta.uid() != uid || meta.mode() & mode != mode {
-        return Err(format!("{} is not owned by the current user with the required owner permissions.", path.display()));
+        return Err(format!(
+            "{} is not owned by the current user with the required owner permissions.",
+            path.display()
+        ));
     }
     // GNU test consults access permissions without creating a probe file.
     // This is advisory; it cannot establish quota, immutable flags or future writes.
@@ -212,10 +243,16 @@ fn owner_access(path: &Path, uid: u32, write: bool) -> Result<String, String> {
             .status()
             .is_ok_and(|s| s.success())
         {
-            return Err(format!("Access check {flag} failed for {}.", path.display()));
+            return Err(format!(
+                "Access check {flag} failed for {}.",
+                path.display()
+            ));
         }
     }
-    Ok(format!("Observed owner and access permissions: {}", path.display()))
+    Ok(format!(
+        "Observed owner and access permissions: {}",
+        path.display()
+    ))
 }
 
 fn absent(path: &Path) -> bool {
@@ -244,7 +281,10 @@ fn inspect_tree(source: &Path, uid: u32) -> Result<TreeSummary, String> {
     while let Some(path) = queue.pop() {
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if meta.uid() != uid || meta.dev() != root.dev() {
-            return Err(format!("Foreign ownership or filesystem at {}.", path.display()));
+            return Err(format!(
+                "Foreign ownership or filesystem at {}.",
+                path.display()
+            ));
         }
         let kind = meta.file_type();
         summary.apparent_bytes = summary
@@ -257,7 +297,10 @@ fn inspect_tree(source: &Path, uid: u32) -> Result<TreeSummary, String> {
             summary.symlinks += 1;
         } else if kind.is_dir() {
             if meta.mode() & 0o500 != 0o500 {
-                return Err(format!("Directory owner read/traverse permission missing: {}", path.display()));
+                return Err(format!(
+                    "Directory owner read/traverse permission missing: {}",
+                    path.display()
+                ));
             }
             summary.directories += 1;
             for entry in fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))? {
@@ -265,11 +308,16 @@ fn inspect_tree(source: &Path, uid: u32) -> Result<TreeSummary, String> {
             }
         } else if kind.is_file() {
             if meta.mode() & 0o400 == 0 {
-                return Err(format!("File owner read permission missing: {}", path.display()));
+                return Err(format!(
+                    "File owner read permission missing: {}",
+                    path.display()
+                ));
             }
             summary.regular_files += 1;
             if meta.nlink() > 1 {
-                let link = links.entry((meta.dev(), meta.ino())).or_insert((0, meta.nlink()));
+                let link = links
+                    .entry((meta.dev(), meta.ino()))
+                    .or_insert((0, meta.nlink()));
                 link.0 += 1;
                 if link.1 != meta.nlink() {
                     return Err("Hard-link count changed during inspection.".into());
@@ -308,7 +356,10 @@ pub fn preflight(
 ) -> Result<PreflightReport, String> {
     let uid = current_uid()?;
     let preview = plan(inventory, game, profile, destination, reserve_gib, account)?;
-    let prefix = preview.steps.iter().find(|step| step.component == "Proton prefix");
+    let prefix = preview
+        .steps
+        .iter()
+        .find(|step| step.component == "Proton prefix");
     let mut report = PreflightReport {
         schema_version: 1,
         app_id: game.app_id,
@@ -329,44 +380,70 @@ pub fn preflight(
         checks: Vec::new(),
     };
 
-    if preview.decision == "blocked" || preview.decision == "excluded_infrastructure"
+    if preview.decision == "blocked"
+        || preview.decision == "excluded_infrastructure"
         || prefix.is_some_and(|p| p.status == "review")
     {
-        report.record("candidate", Err(prefix.map_or_else(
-            || "Known Steam infrastructure is excluded.".into(),
-            |p| p.reason.clone(),
-        )));
+        report.record(
+            "candidate",
+            Err(prefix.map_or_else(
+                || "Known Steam infrastructure is excluded.".into(),
+                |p| p.reason.clone(),
+            )),
+        );
         return Ok(report);
     }
     if preview.decision != "relocation_preview" {
-        report.defer("candidate", "No new prefix relocation recommended; leave existing data and links untouched.");
+        report.defer(
+            "candidate",
+            "No new prefix relocation recommended; leave existing data and links untouched.",
+        );
         return Ok(report);
     }
     report.status = PreflightStatus::ChecksPassed;
-    report.record("candidate", Ok("Fresh plan identified an HDD-prefix relocation candidate.".into()));
+    report.record(
+        "candidate",
+        Ok("Fresh plan identified an HDD-prefix relocation candidate.".into()),
+    );
     let source = report.source.clone().ok_or("Candidate source missing")?;
-    let target = report.target.clone().ok_or("Candidate destination missing")?;
-    let expected = game.library.join("steamapps/compatdata").join(game.app_id.to_string());
+    let target = report
+        .target
+        .clone()
+        .ok_or("Candidate destination missing")?;
+    let expected = game
+        .library
+        .join("steamapps/compatdata")
+        .join(game.app_id.to_string());
     let root = &preview.capacity.destination_root;
 
-    report.record("source_identity", result(
-        source == expected
-            && ordinary_directory(&source).is_ok()
-            && ordinary_directory(&source.join("pfx")).is_ok()
-            && ordinary_directory(&game.install_dir).is_ok()
-            && game.prefix.resolved_path.as_deref() == Some(source.as_path()),
-        "Source, ordinary pfx directory and installation match current discovery.",
-        "Source or installation is not an ordinary canonical directory matching discovery.",
-    ));
+    report.record(
+        "source_identity",
+        result(
+            source == expected
+                && ordinary_directory(&source).is_ok()
+                && ordinary_directory(&source.join("pfx")).is_ok()
+                && ordinary_directory(&game.install_dir).is_ok()
+                && game.prefix.resolved_path.as_deref() == Some(source.as_path()),
+            "Source, ordinary pfx directory and installation match current discovery.",
+            "Source or installation is not an ordinary canonical directory matching discovery.",
+        ),
+    );
     let protected = inventory.libraries.iter().any(|library| {
         overlaps(root, &library.path)
-            || library.resolved_path.as_ref().is_some_and(|path| overlaps(root, path))
-    }) || overlaps(root, &inventory.steam_root) || overlaps(&source, &target);
-    report.record("destination_path", result(
-        !protected && target.starts_with(root) && absent(&target),
-        "Destination is absent and the managed root is outside registered Steam libraries.",
-        "Destination overlaps Steam data, is already present or cannot be inspected.",
-    ));
+            || library
+                .resolved_path
+                .as_ref()
+                .is_some_and(|path| overlaps(root, path))
+    }) || overlaps(root, &inventory.steam_root)
+        || overlaps(&source, &target);
+    report.record(
+        "destination_path",
+        result(
+            !protected && target.starts_with(root) && absent(&target),
+            "Destination is absent and the managed root is outside registered Steam libraries.",
+            "Destination overlaps Steam data, is already present or cannot be inspected.",
+        ),
+    );
     let parent = source.parent().ok_or("Source parent missing")?;
     report.record("source_parent_access", owner_access(parent, uid, true));
     report.record("source_access", owner_access(&source, uid, false));
@@ -388,7 +465,10 @@ pub fn preflight(
     let destination_identity = ancestor.as_ref().ok().and_then(|p| directory_identity(p));
     let mounts = storage::read()?;
     let source_mount = storage::for_path(&mounts, &source);
-    let target_mount = ancestor.as_ref().ok().and_then(|p| storage::for_path(&mounts, p));
+    let target_mount = ancestor
+        .as_ref()
+        .ok()
+        .and_then(|p| storage::for_path(&mounts, p));
     report.record("source_mount", result(
         source_mount.is_some_and(|m| eligible_mount(m, true))
             && source_mount == report.source_mount.as_ref()
@@ -399,13 +479,16 @@ pub fn preflight(
         "Observed writable supported HDD mount matches discovery, with no nested mount.",
         "Source mount changed, is unsupported/read-only, offline, or contains a mount boundary.",
     ));
-    report.record("target_mount", result(
-        target_mount.is_some_and(|m| eligible_mount(m, false))
-            && target_mount == report.target_mount.as_ref()
-            && !storage::stale_external_mount(&target, target_mount),
-        "Observed writable supported non-rotational destination matches preview.",
-        "Destination mount changed, is unsupported/read-only, unconfirmed or offline.",
-    ));
+    report.record(
+        "target_mount",
+        result(
+            target_mount.is_some_and(|m| eligible_mount(m, false))
+                && target_mount == report.target_mount.as_ref()
+                && !storage::stale_external_mount(&target, target_mount),
+            "Observed writable supported non-rotational destination matches preview.",
+            "Destination mount changed, is unsupported/read-only, unconfirmed or offline.",
+        ),
+    );
     report.record("runtime", runtime_snapshot(uid));
 
     if report.status == PreflightStatus::ChecksPassed {
@@ -425,13 +508,20 @@ pub fn preflight(
             Err(e) => report.record("source_tree", Err(e)),
         }
         let refreshed = storage::read()?;
-        report.record("mount_recheck", result(
-            source_mount == storage::for_path(&refreshed, &source)
-                && target_mount == ancestor.as_ref().ok().and_then(|p| storage::for_path(&refreshed, p))
-                && !nested_mount(&refreshed, &source),
-            "Source and destination mounts still match after inspection.",
-            "Mount identity or nested mounts changed during inspection.",
-        ));
+        report.record(
+            "mount_recheck",
+            result(
+                source_mount == storage::for_path(&refreshed, &source)
+                    && target_mount
+                        == ancestor
+                            .as_ref()
+                            .ok()
+                            .and_then(|p| storage::for_path(&refreshed, p))
+                    && !nested_mount(&refreshed, &source),
+                "Source and destination mounts still match after inspection.",
+                "Mount identity or nested mounts changed during inspection.",
+            ),
+        );
         report.record("path_recheck", result(
             source_identity.is_some() && directory_identity(&source) == source_identity
                 && parent_identity.is_some() && directory_identity(parent) == parent_identity
@@ -444,7 +534,10 @@ pub fn preflight(
         ));
         report.record("runtime_recheck", runtime_snapshot(uid));
     } else {
-        report.defer("source_tree", "Skipped recursive source inspection because earlier checks blocked relocation.");
+        report.defer(
+            "source_tree",
+            "Skipped recursive source inspection because earlier checks blocked relocation.",
+        );
         report.defer("capacity", "Fresh tree-based estimate deferred.");
     }
 
@@ -473,9 +566,17 @@ mod tests {
         let proc = tmp.path();
         let active = proc.join("123");
         fs::create_dir(&active).unwrap();
-        fs::write(active.join("status"), "Name:\tsteam\nState:\tS\nUid:\t1000 1000 1000 1000\n").unwrap();
+        fs::write(
+            active.join("status"),
+            "Name:\tsteam\nState:\tS\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
         assert!(runtime_snapshot_at(proc, 1000).unwrap_err().contains("123"));
-        fs::write(active.join("status"), "Name:\tbash\nState:\tS\nUid:\t1000 1000 1000 1000\n").unwrap();
+        fs::write(
+            active.join("status"),
+            "Name:\tbash\nState:\tS\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
         fs::write(active.join("environ"), b"SteamAppId=42\0").unwrap();
         assert!(runtime_snapshot_at(proc, 1000).is_err());
         fs::write(active.join("environ"), b"HOME=/tmp\0").unwrap();
