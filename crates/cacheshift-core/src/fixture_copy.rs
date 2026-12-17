@@ -97,7 +97,10 @@ fn absent(path: &Path) -> bool {
 fn ordinary_dir(path: &Path) -> Result<Metadata, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !meta.is_dir() || fs::canonicalize(path).ok().as_deref() != Some(path) {
-        return Err(format!("Not an ordinary canonical directory: {}", path.display()));
+        return Err(format!(
+            "Not an ordinary canonical directory: {}",
+            path.display()
+        ));
     }
     Ok(meta)
 }
@@ -138,7 +141,10 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
         let id = Identity::from(&meta);
         let payload = if kind.is_dir() {
             if meta.mode() & 0o500 != 0o500 {
-                return Err(format!("Directory is not owner-readable/traversable: {}", path.display()));
+                return Err(format!(
+                    "Directory is not owner-readable/traversable: {}",
+                    path.display()
+                ));
             }
             for child in fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))? {
                 queue.push(relative.join(child.map_err(|e| e.to_string())?.file_name()));
@@ -159,7 +165,10 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
             {
                 return Err(format!("File changed during hashing: {}", path.display()));
             }
-            groups.entry((meta.dev(), meta.ino())).or_default().push(relative.clone());
+            groups
+                .entry((meta.dev(), meta.ino()))
+                .or_default()
+                .push(relative.clone());
             Payload::Regular {
                 bytes: meta.len(),
                 sha256,
@@ -168,7 +177,10 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
             }
         } else if kind.is_symlink() {
             if meta.nlink() != 1 {
-                return Err(format!("Hard-linked symlink unsupported: {}", path.display()));
+                return Err(format!(
+                    "Hard-linked symlink unsupported: {}",
+                    path.display()
+                ));
             }
             Payload::Symlink {
                 target: fs::read_link(&path).map_err(|e| format!("{}: {e}", path.display()))?,
@@ -200,12 +212,18 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
                 return Err("Unexpected hard-link entry type".into());
             };
             if *links != paths.len() as u64 {
-                return Err(format!("External or changed regular-file hard link: {}", path.display()));
+                return Err(format!(
+                    "External or changed regular-file hard link: {}",
+                    path.display()
+                ));
             }
             *group = representative.clone();
         }
     }
-    Ok(Snapshot { entries, identities })
+    Ok(Snapshot {
+        entries,
+        identities,
+    })
 }
 
 fn compare_entries(source: &Snapshot, copy: &Snapshot) -> Result<CopySummary, String> {
@@ -215,15 +233,25 @@ fn compare_entries(source: &Snapshot, copy: &Snapshot) -> Result<CopySummary, St
     let mut summary = CopySummary::default();
     for (path, expected) in &source.entries {
         if copy.entries.get(path) != Some(expected) {
-            return Err(format!("Copy content, type, link or metadata mismatch at {}", path.display()));
+            return Err(format!(
+                "Copy content, type, link or metadata mismatch at {}",
+                path.display()
+            ));
         }
         match &expected.payload {
             Payload::Directory => summary.directories += 1,
             Payload::Symlink { .. } => summary.symlinks += 1,
-            Payload::Regular { bytes, links, group, .. } => {
+            Payload::Regular {
+                bytes,
+                links,
+                group,
+                ..
+            } => {
                 summary.regular_files += 1;
-                summary.logical_regular_bytes = summary.logical_regular_bytes
-                    .checked_add(*bytes).ok_or("Logical byte count overflow")?;
+                summary.logical_regular_bytes = summary
+                    .logical_regular_bytes
+                    .checked_add(*bytes)
+                    .ok_or("Logical byte count overflow")?;
                 if *links > 1 && group == path {
                     summary.hard_link_groups += 1;
                 }
@@ -319,10 +347,15 @@ fn parent_mount(parent: &Path, uid: u32, rotational: bool) -> Result<(Mount, Met
         || parent == Path::new("/")
         || meta.uid() != uid
         || meta.mode() & 0o300 != 0o300
-        || parent.components().any(|c| matches!(c, Component::Normal(n) if n == "steamapps" || n == "compatdata"))
+        || parent
+            .components()
+            .any(|c| matches!(c, Component::Normal(n) if n == "steamapps" || n == "compatdata"))
         || parent.ancestors().any(|p| p.join("steamapps").is_dir())
     {
-        return Err(format!("Choose an owned, writable parent outside Steam libraries: {}", parent.display()));
+        return Err(format!(
+            "Choose an owned, writable parent outside Steam libraries: {}",
+            parent.display()
+        ));
     }
     let mounts = storage::read()?;
     let mount = storage::for_path(&mounts, parent).ok_or("Parent mount unknown")?;
@@ -331,10 +364,16 @@ fn parent_mount(parent: &Path, uid: u32, rotational: bool) -> Result<(Mount, Met
         || !mount.writable
         || storage::stale_external_mount(parent, Some(mount))
     {
-        return Err(format!("Parent is not on the required supported writable storage tier: {}", parent.display()));
+        return Err(format!(
+            "Parent is not on the required supported writable storage tier: {}",
+            parent.display()
+        ));
     }
     if planner::available(parent).is_none_or(|bytes| bytes < 16 * 1024 * 1024) {
-        return Err(format!("Fixture requires at least 16 MiB observed free capacity at {}", parent.display()));
+        return Err(format!(
+            "Fixture requires at least 16 MiB observed free capacity at {}",
+            parent.display()
+        ));
     }
     Ok((mount.clone(), meta))
 }
@@ -348,7 +387,12 @@ fn reserve_workspace(parent: &Path, prefix: &str) -> Result<PathBuf, String> {
         .prefix(prefix)
         .tempdir_in(parent)
         .map(|directory| directory.keep())
-        .map_err(|e| format!("Unable to reserve fixture workspace in {}: {e}", parent.display()))
+        .map_err(|e| {
+            format!(
+                "Unable to reserve fixture workspace in {}: {e}",
+                parent.display()
+            )
+        })
 }
 
 /// Generate and copy a fresh, disposable fixture from a supported HDD parent
@@ -360,7 +404,8 @@ pub fn run_copy_fixture(
 ) -> Result<CopyFixtureReport, String> {
     let uid = preflight::current_uid()?;
     let (source_mount, source_parent_meta) = parent_mount(source_parent, uid, true)?;
-    let (destination_mount, destination_parent_meta) = parent_mount(destination_parent, uid, false)?;
+    let (destination_mount, destination_parent_meta) =
+        parent_mount(destination_parent, uid, false)?;
     if source_mount.device == destination_mount.device
         || source_parent_meta.dev() == destination_parent_meta.dev()
         || source_parent.starts_with(destination_parent)
@@ -386,7 +431,12 @@ pub fn run_copy_fixture(
         parent_guard()?;
         reserve_workspace(destination_parent, "cacheshift-copy-dst.")
     })()
-    .map_err(|e| format!("{e}; source workspace retained: {}", source_workspace.display()))?;
+    .map_err(|e| {
+        format!(
+            "{e}; source workspace retained: {}",
+            source_workspace.display()
+        )
+    })?;
     let source = source_workspace.join("prefix");
     let target = destination_workspace.join("prefix");
     let outcome = (|| {
@@ -397,7 +447,11 @@ pub fn run_copy_fixture(
             let mounts = storage::read()?;
             for (path, meta, mount) in [
                 (&source_workspace, &source_meta, &source_mount),
-                (&destination_workspace, &destination_meta, &destination_mount),
+                (
+                    &destination_workspace,
+                    &destination_meta,
+                    &destination_mount,
+                ),
             ] {
                 let current = ordinary_dir(path)?;
                 if current.uid() != uid
@@ -406,7 +460,9 @@ pub fn run_copy_fixture(
                     || storage::for_path(&mounts, path) != Some(mount)
                     || mounts.iter().any(|m| m.target.starts_with(path))
                 {
-                    return Err("Fixture workspace identity, privacy or mount boundary changed".into());
+                    return Err(
+                        "Fixture workspace identity, privacy or mount boundary changed".into(),
+                    );
                 }
             }
             Ok(())
@@ -415,10 +471,13 @@ pub fn run_copy_fixture(
         create_source_fixture(&source)?;
         copy_verified(&source, &target, uid, guard)
     })();
-    let summary = outcome.map_err(|e| format!(
-        "{e}; both fixture workspaces retained: {} and {}",
-        source_workspace.display(), destination_workspace.display()
-    ))?;
+    let summary = outcome.map_err(|e| {
+        format!(
+            "{e}; both fixture workspaces retained: {} and {}",
+            source_workspace.display(),
+            destination_workspace.display()
+        )
+    })?;
     Ok(CopyFixtureReport {
         schema_version: 1,
         fixture_only: true,
@@ -462,8 +521,14 @@ mod tests {
         assert_eq!(summary.regular_files, 5);
         assert_eq!(summary.symlinks, 3);
         assert_eq!(summary.hard_link_groups, 1);
-        assert_eq!(fs::read_link(target.join("pfx/dosdevices/z:")).unwrap(), Path::new("/"));
-        assert_eq!(fs::read_link(target.join("pfx/dosdevices/dangling")).unwrap(), Path::new("../missing"));
+        assert_eq!(
+            fs::read_link(target.join("pfx/dosdevices/z:")).unwrap(),
+            Path::new("/")
+        );
+        assert_eq!(
+            fs::read_link(target.join("pfx/dosdevices/dangling")).unwrap(),
+            Path::new("../missing")
+        );
         assert!(source.is_dir());
         assert!(copy_verified(&source, &target, uid, || Ok(())).is_err());
     }
