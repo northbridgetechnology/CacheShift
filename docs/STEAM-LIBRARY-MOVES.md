@@ -41,7 +41,7 @@ The existing preview scopes proposed target paths to the current library and App
 | Stable private cache path and account-scoped launch options | Preserve unless independently approved change |
 | Rollback after a confirmed move and newer saves | Fresh current-data plan at verified current install; retain original historical backup |
 
-Use generated fixtures for identity/state transitions, then test Steam's actual move workflow on disposable game data and supported storage combinations before permitting live actions. No live move reconciliation, persistent managed index, or rebind write is implemented; M4.1 adds only the read-only location review below.
+Use generated fixtures for identity/state transitions, then test Steam's actual move workflow on disposable game data and supported storage combinations before permitting live actions. No live move reconciliation or managed-data adoption is implemented. M4.1 adds the location review below; M4.2 adds [persistent observation tracking](TRACKING.md) and an explicit metadata-only binding append.
 
 ## M4.1: read-only location snapshot and review
 
@@ -67,3 +67,5 @@ bash scripts/test-library-move-fixture.sh /path/to/hdd-parent /path/to/ssd-paren
 ```
 
 It creates fresh retained workspaces, exports a baseline, simulates registering a new library and moving the synthetic install, preserves a generated link, then observes missing and divergent prefix cases. It refuses obvious Steam library paths and does not invoke Steam. The expected exit codes from the individual reviews are 0, 2, 2, 2; the script returns success only if the named states also match.
+
+M4.2 extends the fixture harness with an observational stable-ID tracking round trip. It does not adopt game data, relocate a prefix or alter Steam settings. See [tracking](TRACKING.md).

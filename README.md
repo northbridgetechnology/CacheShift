@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M4.1 read-only Steam library move review preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M4.2 persistent observational game tracking preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -65,6 +65,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Disposable current-data rollback | Implemented in M3.4c; new synthetic round trip only |
 | Read-only switch and rollback reconciliation | Implemented in M3.4d; retained generated fixture journals only |
 | Steam library move location review | Implemented in M4.1; user-exported observational baseline only |
+| Persistent game tracking | Implemented in M4.2; explicit private tracking state and reviewed observation rebind only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -224,9 +225,22 @@ cacheshift move-snapshot 2694490 > "$HOME/poe2-move-baseline.json"
 cacheshift move-review --snapshot "$HOME/poe2-move-baseline.json"
 ```
 
-Export the baseline before moving and review after Steam finishes. Use a new filename and keep the snapshot private. Exit 0 means unchanged library binding; 2 means move candidate, ambiguity or unverified evidence; 1 means invalid input/operational error. A move candidate is not proof of data lineage. No managed identity, rebind or repair is performed. See [Steam library move handling](docs/STEAM-LIBRARY-MOVES.md).
+Export the baseline before moving and review after Steam finishes. Use a new filename and keep the snapshot private. Exit 0 means unchanged library binding; 2 means move candidate, ambiguity or unverified evidence; 1 means invalid input/operational error. A move candidate is not proof of data lineage. No managed identity, rebind or repair is performed by these commands. See [Steam library move handling](docs/STEAM-LIBRARY-MOVES.md).
 
 The M3.4d CachyOS validation passed all 50 tests, strict Clippy, formatting and all nine retained ext4/Btrfs switch and rollback reconciliation scenarios. Both completed outcomes returned 0 and all seven controlled interruptions returned 2. No recovery writes were performed.
+
+M4.1 was validated on CachyOS: all 57 tests, formatting and strict Clippy passed. Read-only review recognized the existing Path of Exile 2 NVMe prefix as the same observed directory, and all four generated ext4-to-Btrfs move observations matched expected status/prefix continuity (0/2/2/2). This does not establish how Steam actually moves a live Proton prefix.
+
+### Persistent observational game tracking
+
+```sh
+STATE=$(mktemp -d "$HOME/.local/share/cacheshift-tracking.XXXXXXXX")
+chmod 700 -- "$STATE"
+cacheshift track-add 2694490 --state-dir "$STATE"
+cacheshift track-list --state-dir "$STATE"
+```
+
+M4.2 preserves an opaque game tracking identity across an explicitly reviewed library-binding change. Tracking writes only to a dedicated private state directory; it does not adopt an existing manual optimization, transfer game data or authorize migration. Use the printed ID with `track-review`; `track-rebind` requires a confirmed exact revision and new library plus matching prefix evidence and fully observed libraries. See [tracking and safety boundaries](docs/TRACKING.md).
 
 ## Safety and privacy
 

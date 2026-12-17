@@ -1,4 +1,5 @@
 use cacheshift_core::{
+    track_add, track_list, track_review, track_rebind, TrackingSummary, MoveReview,
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport,
@@ -130,6 +131,35 @@ enum Command {
     MoveReview {
         #[arg(long)]
         snapshot: PathBuf,
+    },
+    /// Persist a new observational game identity in a dedicated private state directory.
+    TrackAdd {
+        app_id: u32,
+        #[arg(long)]
+        state_dir: PathBuf,
+    },
+    /// List observed tracking identities and their original/latest recorded library.
+    TrackList {
+        #[arg(long)]
+        state_dir: PathBuf,
+    },
+    /// Compare recorded tracking evidence against fresh discovery, without writes.
+    TrackReview {
+        tracking_id: String,
+        #[arg(long)]
+        state_dir: PathBuf,
+    },
+    /// Explicitly append a verified observation binding; no Steam or game changes.
+    TrackRebind {
+        tracking_id: String,
+        #[arg(long)]
+        state_dir: PathBuf,
+        #[arg(long)]
+        expect_revision: u32,
+        #[arg(long)]
+        expect_library: PathBuf,
+        #[arg(long)]
+        confirm: bool,
     },
     /// Generate a read-only optimization preview.
     Plan {
@@ -566,6 +596,63 @@ fn select_game<'a>(
     }
 }
 
+fn move_review_text(review: &MoveReview) {
+            println!("Steam library move review: {:?}", review.status);
+            println!("AppID: {}", review.app_id);
+            println!("Previous library: {}", review.previous_library.display());
+            println!(
+                "Current library: {}",
+                review
+                    .current_library
+                    .as_deref()
+                    .map_or_else(|| "unverified".into(), |p| p.display().to_string())
+            );
+            println!("Prefix continuity: {:?}", review.prefix_continuity);
+            for (label, path) in [
+                ("Prior resolved prefix", &review.previous_resolved_prefix),
+                ("Current resolved prefix", &review.current_resolved_prefix),
+                (
+                    "Prior Steam shader-cache path",
+                    &review.previous_shader_cache,
+                ),
+                (
+                    "Current Steam shader-cache path",
+                    &review.current_shader_cache,
+                ),
+            ] {
+                println!(
+                    "{label}: {}",
+                    path.as_deref()
+                        .map_or_else(|| "unverified".into(), |p| p.display().to_string())
+                );
+            }
+            println!(
+                "Current prefix on non-rotational storage: {:?}",
+                review.current_prefix_fast
+            );
+            println!(
+                "Original library prefix state: {}",
+                review
+                    .previous_library_prefix_state
+                    .as_deref()
+                    .unwrap_or("unverified")
+            );
+            for item in &review.detail {
+                println!(" - {item}");
+            }
+            println!("No rebind authorization, live migration or Steam writes.");
+}
+
+fn tracking_text(report: &TrackingSummary) {
+    println!("Tracking ID: {}", report.tracking_id);
+    println!("AppID: {}", report.app_id);
+    println!("Steam root: {}", report.steam_root.display());
+    println!("Original library: {}", report.original_library.display());
+    println!("Recorded library: {}", report.current_library.display());
+    println!("Tracking revision: {}", report.revision);
+    println!("Observation tracking only; no adoption, live migration or Steam writes.");
+}
+
 fn run(cli: Cli) -> Result<ExitCode, String> {
     if let Command::CopyFixture {
         source_parent,
@@ -749,56 +836,43 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         if matches!(cli.format, Format::Json) {
             json(&review)?;
         } else {
-            println!("Steam library move review: {:?}", review.status);
-            println!("AppID: {}", review.app_id);
-            println!("Previous library: {}", review.previous_library.display());
-            println!(
-                "Current library: {}",
-                review
-                    .current_library
-                    .as_deref()
-                    .map_or_else(|| "unverified".into(), |p| p.display().to_string())
-            );
-            println!("Prefix continuity: {:?}", review.prefix_continuity);
-            for (label, path) in [
-                ("Prior resolved prefix", &review.previous_resolved_prefix),
-                ("Current resolved prefix", &review.current_resolved_prefix),
-                (
-                    "Prior Steam shader-cache path",
-                    &review.previous_shader_cache,
-                ),
-                (
-                    "Current Steam shader-cache path",
-                    &review.current_shader_cache,
-                ),
-            ] {
-                println!(
-                    "{label}: {}",
-                    path.as_deref()
-                        .map_or_else(|| "unverified".into(), |p| p.display().to_string())
-                );
-            }
-            println!(
-                "Current prefix on non-rotational storage: {:?}",
-                review.current_prefix_fast
-            );
-            println!(
-                "Original library prefix state: {}",
-                review
-                    .previous_library_prefix_state
-                    .as_deref()
-                    .unwrap_or("unverified")
-            );
-            for item in &review.detail {
-                println!(" - {item}");
-            }
-            println!("No rebind authorization, live migration or Steam writes.");
+            move_review_text(&review);
         }
         return Ok(if review.status == MoveStatus::Unchanged {
             ExitCode::SUCCESS
         } else {
             ExitCode::from(2)
         });
+    }
+
+    if let Command::TrackAdd { app_id, state_dir } = &cli.command {
+        let report = track_add(state_dir, cli.steam_root.as_deref(), *app_id)?;
+        if matches!(cli.format, Format::Json) { json(&report)?; } else { tracking_text(&report); }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::TrackList { state_dir } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("track-list does not accept --steam-root; it lists the selected state directory".into());
+        }
+        let reports = track_list(state_dir)?;
+        if matches!(cli.format, Format::Json) { json(&reports)?; } else {
+            for report in &reports { tracking_text(report); }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::TrackReview { tracking_id, state_dir } = &cli.command {
+        let report = track_review(state_dir, tracking_id, cli.steam_root.as_deref())?;
+        if matches!(cli.format, Format::Json) { json(&report)?; } else {
+            tracking_text(&report.tracking);
+            move_review_text(&report.review);
+        }
+        return Ok(if report.review.status == MoveStatus::Unchanged { ExitCode::SUCCESS } else { ExitCode::from(2) });
+    }
+    if let Command::TrackRebind { tracking_id, state_dir, expect_revision, expect_library, confirm } = &cli.command {
+        if !confirm { return Err("track-rebind requires --confirm; only the observation record will be advanced".into()); }
+        let report = track_rebind(state_dir, tracking_id, *expect_revision, expect_library, cli.steam_root.as_deref())?;
+        if matches!(cli.format, Format::Json) { json(&report)?; } else { tracking_text(&report); }
+        return Ok(ExitCode::SUCCESS);
     }
 
     let inventory = scan(cli.steam_root.as_deref())?;
@@ -811,7 +885,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
     }
     match cli.command {
-        Command::MoveSnapshot { .. }
+        Command::TrackAdd { .. }
+        | Command::TrackList { .. }
+        | Command::TrackReview { .. }
+        | Command::TrackRebind { .. }
+        | Command::MoveSnapshot { .. }
         | Command::MoveReview { .. }
         | Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }

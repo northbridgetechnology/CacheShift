@@ -39,6 +39,7 @@ OLD="$HDD/fixture-library"
 NEW="$SSD/fixture-library"
 TARGET="$SSD/managed-prefix"
 BASELINE="$SSD/move-baseline.json"
+STATE="$SSD/tracking-state"
 APP=999900002
 GAME="CacheShift Move Fixture"
 mkdir -p -- "$ROOT/steamapps" "$OLD/steamapps/common/$GAME" \
@@ -68,12 +69,36 @@ review() {
 cli move-snapshot "$APP" > "$BASELINE"
 review 0 Unchanged SameObservedDirectory
 
+mkdir -m 700 -- "$STATE"
+TRACKED=$(cli track-add "$APP" --state-dir "$STATE")
+printf '\n%s\n' "$TRACKED"
+ID=$(sed -n 's/^Tracking ID: //p' <<< "$TRACKED")
+[[ "$ID" =~ ^cs-track-[[:alnum:]]{16}$ ]]
+ORIGIN="$STATE/$ID/binding-00000000.json"
+ORIGIN_HASH=$(sha256sum -- "$ORIGIN")
+
+
 # Simulate adding a new registered library and moving only synthetic entries.
 printf '"libraryfolders" { "0" { "path" "%s" } "1" { "path" "%s" } }\n' "$OLD" "$NEW" > "$ROOT/steamapps/libraryfolders.vdf"
 mv -- "$OLD/steamapps/common/$GAME" "$NEW/steamapps/common/$GAME"
 mv -- "$OLD/steamapps/appmanifest_$APP.acf" "$NEW/steamapps/appmanifest_$APP.acf"
 mv -- "$OLD/steamapps/compatdata/$APP" "$NEW/steamapps/compatdata/$APP"
 review 2 MoveCandidate SameObservedDirectory
+
+if cli track-review "$ID" --state-dir "$STATE"; then
+    echo "Expected tracking move review exit 2" >&2
+    exit 1
+else
+    [[ $? == 2 ]]
+fi
+BOUND=$(cli track-rebind "$ID" --state-dir "$STATE" --expect-revision 0 --expect-library "$NEW" --confirm)
+printf '\n%s\n' "$BOUND"
+grep -Fxq -- "Tracking ID: $ID" <<< "$BOUND"
+grep -Fxq -- "Tracking revision: 1" <<< "$BOUND"
+grep -Fxq -- "Original library: $OLD" <<< "$BOUND"
+grep -Fxq -- "Recorded library: $NEW" <<< "$BOUND"
+[[ "$(sha256sum -- "$ORIGIN")" == "$ORIGIN_HASH" ]]
+cli track-review "$ID" --state-dir "$STATE"
 
 # Retain the link while simulating a missing and then a divergent new prefix.
 mv -- "$NEW/steamapps/compatdata/$APP" "$NEW/steamapps/compatdata/$APP.retained-link"
@@ -82,5 +107,12 @@ mkdir -- "$NEW/steamapps/compatdata/$APP"
 printf 'Other synthetic save\n' > "$NEW/steamapps/compatdata/$APP/save.txt"
 review 2 MoveCandidate DifferentObservedDirectory
 
+# A stale revision cannot overwrite the earlier observation.
+if cli track-rebind "$ID" --state-dir "$STATE" --expect-revision 0 --expect-library "$NEW" --confirm; then
+    echo "Stale tracking revision was unexpectedly accepted" >&2
+    exit 1
+fi
+[[ "$(sha256sum -- "$ORIGIN")" == "$ORIGIN_HASH" ]]
 echo "All four synthetic library-move observations matched expectations."
+echo "Stable tracking identity, original record and reviewed binding preserved."
 echo "Fixture workspaces retained. No real Steam library or game was modified."
