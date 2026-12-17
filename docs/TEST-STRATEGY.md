@@ -58,3 +58,5 @@ Use disposable trees and test mounts only; never a live Steam directory in CI. M
 - [ ] No daemon/telemetry; optional internet behavior off by default.
 - [ ] README/support matrix, security reporting and troubleshooting current.
 - [ ] Repository and package names checked; publishing approved by owner.
+
+M5.1 adds tests for allowlisted literal cache controls including VKD3D disable, modern/legacy DXVK separation, missing and aliased paths, broad-root refusal, bounded metadata and skipping nested mount/link boundaries. See [shader diagnostics](SHADER-DIAGNOSTICS.md).

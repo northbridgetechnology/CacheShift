@@ -1,4 +1,4 @@
-use cacheshift_core::{
+use cacheshift_core::{shader_report, ShaderReport,
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, track_add, track_list,
@@ -164,6 +164,14 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
+    /// Observe shader-cache configuration and bounded on-disk metadata.
+    ShaderReport {
+        app_id: u32,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
     /// Generate a read-only optimization preview.
     Plan {
         app_id: u32,
@@ -326,7 +334,7 @@ fn game_text(game: &Game, detailed: bool) {
                 );
             }
         }
-        println!("  Private driver/pipeline caches and renderer not inspected yet.");
+        println!("  Private driver/pipeline caches: use shader-report. Renderer not verified.");
     }
 }
 
@@ -357,6 +365,37 @@ fn scan_text(inventory: &Inventory, doctor: bool) {
         }
         println!("\nNo migration, performance measurement, or cache-hit validation performed.");
     }
+}
+
+fn shader_text(report: &ShaderReport) {
+    println!("Shader cache report: {} ({}) | Read-only", report.name, report.app_id);
+    println!("Library: {}", report.library.display());
+    println!("Launch settings: {}", report.launch_inspection);
+    if let Some(account) = report.account {
+        println!("Steam userdata account: {account}");
+    }
+    for (key, value) in &report.literal_controls {
+        println!("  Configured {key}={value}");
+    }
+    for item in &report.observations {
+        println!("\n{}: {} ({})", item.component, item.state, item.provenance);
+        if let Some(path) = &item.path {
+            println!("  Path: {}", path.display());
+        }
+        if let Some(path) = &item.resolved_path {
+            println!("  Resolved: {} [{}]", path.display(), mount_text(item.mount.as_ref()));
+        }
+        if let Some(sample) = &item.sample {
+            println!("  {}: {} files, {:.2} MiB logical bytes, {} entries examined, {} omitted", if sample.complete { "Observed" } else { "Partial" }, sample.regular_files, sample.logical_bytes as f64 / 1048576.0, sample.entries_examined, sample.omitted_entries);
+            if let Some(t) = sample.newest_file_mtime_unix {
+                println!("  Newest observed file mtime (Unix seconds): {t}");
+            }
+        }
+    }
+    for note in &report.notes {
+        println!("- {note}");
+    }
+    println!("No runtime verification, cache changes or Steam writes.");
 }
 
 fn plan_text(p: &Plan) {
@@ -992,6 +1031,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 json(game)?;
             } else {
                 game_text(game, true);
+            }
+        }
+        Command::ShaderReport { app_id, library, account } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let report = shader_report(&inventory, game, account)?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                shader_text(&report);
             }
         }
         Command::Plan {

@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M4.3 offline library acknowledgement for observational tracking preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.1 read-only shader-cache diagnostics preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -66,6 +66,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Read-only switch and rollback reconciliation | Implemented in M3.4d; retained generated fixture journals only |
 | Steam library move location review | Implemented in M4.1; user-exported observational baseline only |
 | Persistent game tracking | Implemented in M4.2; explicit private tracking state and reviewed observation rebind only |
+| Shader-cache diagnostics | Implemented in M5.1; literal settings and bounded file metadata, no runtime verification |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -284,3 +285,12 @@ Reports of storage layouts, cache configurations, compatibility problems and rep
 ## License
 
 [MIT](LICENSE). CacheShift is an independent community project and is not affiliated with Valve, Grinding Gear Games or GPU vendors.
+
+### Shader-cache diagnostics (M5.1)
+
+```sh
+cacheshift shader-report 2694490
+cacheshift --format json shader-report 2694490
+```
+
+Distinguish Steam, NVIDIA, VKD3D-Proton, version-dependent DXVK and known PoE2-specific caches. Report configured paths, logical file sizes and physical mount observations separately from possible default or historical artifacts. No cache changes or conclusions about cache hits. See [shader diagnostics](docs/SHADER-DIAGNOSTICS.md).

@@ -10,18 +10,35 @@ use std::{
 pub(crate) const NVIDIA_PATH: &str = "__GL_SHADER_DISK_CACHE_PATH";
 pub(crate) const VKD3D_PATH: &str = "VKD3D_SHADER_CACHE_PATH";
 
+pub(crate) const DXVK_PATH: &str = "DXVK_SHADER_CACHE_PATH";
+pub(crate) const DXVK_LEGACY_PATH: &str = "DXVK_STATE_CACHE_PATH";
+pub(crate) const NVIDIA_ENABLE: &str = "__GL_SHADER_DISK_CACHE";
+pub(crate) const NVIDIA_SIZE: &str = "__GL_SHADER_DISK_CACHE_SIZE";
+pub(crate) const DXVK_ENABLE: &str = "DXVK_SHADER_CACHE";
+pub(crate) const DXVK_LEGACY_ENABLE: &str = "DXVK_STATE_CACHE";
+
+#[derive(Default)]
+struct LiteralSettings {
+    paths: BTreeMap<String, PathBuf>,
+    values: BTreeMap<String, u64>,
+}
+
 pub(crate) struct LaunchEvidence {
     pub status: String,
     pub account: Option<u64>,
     pub paths: BTreeMap<String, PathBuf>,
+    pub values: BTreeMap<String, u64>,
+    pub parsed: bool,
 }
 
 impl LaunchEvidence {
-    fn unavailable(status: impl Into<String>) -> Self {
+    pub(crate) fn unavailable(status: impl Into<String>) -> Self {
         Self {
             status: status.into(),
             account: None,
             paths: BTreeMap::new(),
+            values: BTreeMap::new(),
+            parsed: false,
         }
     }
 }
@@ -61,7 +78,7 @@ fn literal_words(raw: &str) -> Result<Vec<String>, String> {
     let mut quote = None;
     let mut started = false;
     for ch in raw.chars() {
-        if matches!(
+        if (ch.is_control() && ch != '\t') || matches!(
             ch,
             '$' | '`'
                 | ';'
@@ -111,11 +128,11 @@ fn literal_words(raw: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-fn paths_from_options(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
+fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
     let words = literal_words(raw)?;
-    let mut paths = BTreeMap::new();
+    let mut settings = LiteralSettings::default();
     if words.is_empty() {
-        return Ok(paths);
+        return Ok(settings);
     }
     let commands: Vec<_> = words
         .iter()
@@ -141,7 +158,15 @@ fn paths_from_options(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
         {
             return Err("invalid or duplicate launch assignment".into());
         }
-        if matches!(key, NVIDIA_PATH | VKD3D_PATH) {
+        if key == VKD3D_PATH && value == "0" {
+            settings.values.insert(key.into(), 0);
+        } else if matches!(key, NVIDIA_ENABLE | DXVK_ENABLE | DXVK_LEGACY_ENABLE | NVIDIA_SIZE) {
+            let n: u64 = value.parse().map_err(|_| "unsupported cache control value")?;
+            if key != NVIDIA_SIZE && n > 1 {
+                return Err("unsupported cache toggle value".into());
+            }
+            settings.values.insert(key.into(), n);
+        } else if matches!(key, NVIDIA_PATH | VKD3D_PATH | DXVK_PATH | DXVK_LEGACY_PATH) {
             let path = PathBuf::from(value);
             if !path.is_absolute()
                 || path
@@ -150,10 +175,10 @@ fn paths_from_options(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
             {
                 return Err("non-absolute or ambiguous cache path".into());
             }
-            paths.insert(key.to_owned(), path);
+            settings.paths.insert(key.to_owned(), path);
         }
     }
-    Ok(paths)
+    Ok(settings)
 }
 
 pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> LaunchEvidence {
@@ -201,8 +226,8 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
             "multiple account settings; use --account with the local userdata account ID"
         });
     };
-    match paths_from_options(raw) {
-        Ok(paths) => LaunchEvidence {
+    match settings_from_options(raw) {
+        Ok(settings) => LaunchEvidence {
             status: if raw.trim().is_empty() {
                 "empty launch settings"
             } else {
@@ -210,12 +235,16 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
             }
             .into(),
             account: Some(*account),
-            paths,
+            paths: settings.paths,
+            values: settings.values,
+            parsed: true,
         },
         Err(reason) => LaunchEvidence {
             status: reason,
             account: Some(*account),
             paths: BTreeMap::new(),
+            values: BTreeMap::new(),
+            parsed: false,
         },
     }
 }
@@ -226,14 +255,32 @@ mod tests {
 
     #[test]
     fn recognizes_only_literal_assignments() {
-        let paths = paths_from_options(
+        let paths = settings_from_options(
             r#"__GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_PATH="/home/test/cache with spaces" VKD3D_SHADER_CACHE_PATH=/home/test/vkd3d %command%"#,
         ).unwrap();
         assert_eq!(
-            paths[NVIDIA_PATH].as_path(),
+            paths.paths[NVIDIA_PATH].as_path(),
             Path::new("/home/test/cache with spaces")
         );
-        assert_eq!(paths[VKD3D_PATH].as_path(), Path::new("/home/test/vkd3d"));
+        assert_eq!(paths.paths[VKD3D_PATH].as_path(), Path::new("/home/test/vkd3d"));
+    }
+
+    #[test]
+    fn recognizes_version_specific_cache_controls_without_unrelated_values() {
+        let settings = settings_from_options(
+            "__GL_SHADER_DISK_CACHE=0 __GL_SHADER_DISK_CACHE_SIZE=21474836480 VKD3D_SHADER_CACHE_PATH=0 DXVK_SHADER_CACHE_PATH=/cache/dxvk DXVK_STATE_CACHE_PATH=/cache/legacy DXVK_SHADER_CACHE=1 DXVK_STATE_CACHE=0 SECRET=example %command%",
+        ).unwrap();
+        assert_eq!(settings.paths.len(), 2);
+        assert_eq!(settings.paths[DXVK_PATH], Path::new("/cache/dxvk"));
+        assert_eq!(settings.paths[DXVK_LEGACY_PATH], Path::new("/cache/legacy"));
+        assert_eq!(settings.values[NVIDIA_ENABLE], 0);
+        assert_eq!(settings.values[NVIDIA_SIZE], 21474836480);
+        assert_eq!(settings.values[VKD3D_PATH], 0);
+        assert_eq!(settings.values[DXVK_ENABLE], 1);
+        assert_eq!(settings.values[DXVK_LEGACY_ENABLE], 0);
+        assert!(!settings.values.contains_key("SECRET"));
+        assert!(settings_from_options("DXVK_SHADER_CACHE=maybe %command%").is_err());
+        assert!(settings_from_options("DXVK_SHADER_CACHE_PATH=relative %command%").is_err());
     }
 
     #[test]
@@ -245,7 +292,7 @@ mod tests {
             "%command% ; echo example",
             "__GL_SHADER_DISK_CACHE_PATH=relative %command%",
         ] {
-            assert!(paths_from_options(raw).is_err(), "{raw}");
+            assert!(settings_from_options(raw).is_err(), "{raw}");
         }
     }
 
