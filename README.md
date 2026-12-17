@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.4b disposable prefix switch preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.4c disposable current-data rollback preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -62,6 +62,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Disposable transaction journal and recorded-state inspection | Implemented in M3.3; synthetic data only |
 | Read-only fixture journal reconciliation | Implemented in M3.4a; no write authorization |
 | Disposable backup rename and prefix switch | Implemented in M3.4b; new synthetic workspaces only |
+| Disposable current-data rollback | Implemented in M3.4c; new synthetic round trip only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -189,9 +190,20 @@ cacheshift switch-fixture --source-parent /path/to/hdd-parent \
 
 M3.4b creates new synthetic workspaces, verifies the copy, records a separate switch intent/manifest, renames the original to a retained sibling backup and installs a non-replacing symbolic link. Controlled checkpoints exercise missing journal outcomes. It does not accept existing game paths or execute recovery or rollback. See [disposable prefix switch](docs/SWITCH-FIXTURE.md).
 
+M3.4b was validated on CachyOS: all 41 automated tests, formatting and strict Clippy, plus all four ext4-to-Btrfs switch scenarios (normal and controlled stops after intent, rename and link).
+
+### Disposable current-data rollback
+
+```sh
+cacheshift rollback-fixture --source-parent /path/to/hdd-parent \
+  --destination-parent /path/to/ssd-parent
+```
+
+M3.4c creates and switches a new synthetic fixture, simulates a changed existing save and a newly created save, verifies the return copy of current data, retains the original backup and updated destination, retires the old link without replacement and restores an ordinary source prefix. The round-trip journal records separate namespace boundaries, with controlled interruption checkpoints. This does not recover a prior transaction or authorize live migration. See [disposable current-data rollback](docs/ROLLBACK-FIXTURE.md).
+
 ## Safety and privacy
 
-- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture, transaction-fixture and switch-fixture commands write only new isolated synthetic test trees and associated fixture journals; only switch-fixture renames the newly generated original and installs a synthetic prefix link.
+- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture, transaction-fixture, switch-fixture and rollback-fixture commands write only new isolated synthetic test trees and associated fixture journals; switch and rollback fixtures perform bounded non-replacing namespace operations.
 - Preserve existing data, launch settings, user-created links and backups; uncertain or conflicting paths require review.
 - Treat unavailable or ambiguously mounted libraries conservatively.
 - Future migrations must verify copied data, confirm stopped processes and preserve newer saves during rollback.

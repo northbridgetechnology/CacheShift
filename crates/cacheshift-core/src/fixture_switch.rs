@@ -1,4 +1,7 @@
 //! M3.4b: only freshly generated disposable workspaces may be switched.
+#[path = "fixture_rollback.rs"]
+mod rollback;
+pub use rollback::{run_rollback_fixture, RollbackFixtureReport, RollbackObservation, RollbackStage, RollbackStop};
 use super::{
     absent, compare_entries, journaled_copy, ordinary_dir, snapshot, with_fixture_workspaces,
     CopySummary, Entry, FixtureContext, Snapshot,

@@ -40,3 +40,7 @@ The earlier copy journal remains unchanged. Its v1 journal inspector reads only 
 Only generated, bounded synthetic fixtures are accepted. Backup and link namespace operations are individually non-replacing but the multi-operation migration is not atomic. Guards and a source workspace descriptor reduce risks but do not exclude same-user path replacement or concurrent data changes; current snapshot observation and synchronized records do not prove crash durability. Full descriptor-relative read/copy and journal handling, persistent mount identities, runtime clearance, real crash/reboot tests, current-state rollback and broader metadata fidelity remain required. Never point the test parents into Steam libraries and never run as root.
 
 Tests cover all four switch boundaries, retained original inode identities and contents, non-replacing collisions, a guard failure after backup rename, destination modification after intent, and source workspace descriptor substitution.
+
+## Subsequent development
+
+M3.4b passed all 41 automated tests and the four real-host CachyOS switch scenarios on ext4 and Btrfs. M3.4c adds a separate [disposable current-data rollback fixture](ROLLBACK-FIXTURE.md) that creates a new switch and simulates newer saves, without accepting prior journals as recovery inputs.

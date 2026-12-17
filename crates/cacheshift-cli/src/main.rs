@@ -1,8 +1,8 @@
 use cacheshift_core::{
     app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
-    run_copy_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport,
+    run_copy_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport,
     FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, Plan, PreflightReport,
-    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, SwitchFixtureReport,
+    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RollbackFixtureReport, RollbackStage, RollbackStop, SwitchFixtureReport,
     SwitchStage, SwitchStop,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -79,6 +79,27 @@ impl From<SwitchStopArg> for SwitchStop {
             SwitchStopArg::AfterIntent => Self::AfterIntent,
             SwitchStopArg::AfterRename => Self::AfterRename,
             SwitchStopArg::AfterLink => Self::AfterLink,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RollbackStopArg {
+    None,
+    AfterIntent,
+    AfterReturnCopy,
+    AfterLinkRetired,
+    AfterRestore,
+}
+
+impl From<RollbackStopArg> for RollbackStop {
+    fn from(value: RollbackStopArg) -> Self {
+        match value {
+            RollbackStopArg::None => Self::None,
+            RollbackStopArg::AfterIntent => Self::AfterIntent,
+            RollbackStopArg::AfterReturnCopy => Self::AfterReturnCopy,
+            RollbackStopArg::AfterLinkRetired => Self::AfterLinkRetired,
+            RollbackStopArg::AfterRestore => Self::AfterRestore,
         }
     }
 }
@@ -165,6 +186,15 @@ enum Command {
         destination_parent: PathBuf,
         #[arg(long, value_enum, default_value = "none")]
         stop_after: SwitchStopArg,
+    },
+    /// Generate, switch, simulate newer saves and return current synthetic data to the source filesystem.
+    RollbackFixture {
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        destination_parent: PathBuf,
+        #[arg(long, value_enum, default_value = "none")]
+        stop_after: RollbackStopArg,
     },
     Doctor,
 }
@@ -461,6 +491,29 @@ fn switch_text(report: &SwitchFixtureReport) {
     println!("Fixture only. Both workspaces retained; recovery and live migration disabled.");
 }
 
+fn rollback_text(report: &RollbackFixtureReport) {
+    println!("Disposable fixture rollback: {:?}", report.last_recorded_stage);
+    println!("Transaction: {}", report.transaction_id);
+    println!("Observed state: {:?}", report.observed_state);
+    println!("Original prefix path: {}", report.source_prefix.display());
+    println!("Historical backup: {}", report.backup_prefix.display());
+    println!("Current NVMe copy: {}", report.target_prefix.display());
+    println!("Return staging path: {}", report.staging_prefix.display());
+    println!("Retired link path: {}", report.retired_link.display());
+    println!("Rollback journal: {}", report.rollback_journal_directory.display());
+    println!("Historical backup preserved: {}", report.historical_backup_preserved);
+    println!("NVMe copy preserved: {}", report.nvme_copy_preserved);
+    println!("Current data verified in return copy: {}", report.current_data_verified_in_return_copy);
+    println!("Restored ordinary prefix verified: {}", report.restored_prefix_verified);
+    println!("Historical save SHA-256: {}", report.original_save_sha256);
+    println!("Newer save SHA-256: {}", report.newer_save_sha256);
+    println!("New file SHA-256: {}", report.new_file_sha256);
+    if let Some(hash) = &report.restored_save_sha256 {
+        println!("Restored save SHA-256: {hash}");
+    }
+    println!("Fixture only. Both workspaces retained; recovery and live migration disabled.");
+}
+
 fn select_game<'a>(
     inventory: &'a Inventory,
     app_id: u32,
@@ -595,6 +648,23 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
+    if let Command::RollbackFixture { source_parent, destination_parent, stop_after } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("rollback-fixture does not accept --steam-root or use Steam discovery".into());
+        }
+        let report = run_rollback_fixture(source_parent, destination_parent, (*stop_after).into())?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            rollback_text(&report);
+        }
+        return Ok(if report.last_recorded_stage == RollbackStage::RollbackVerified {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
+    }
+
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -609,7 +679,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }
         | Command::JournalReconcile { .. }
-        | Command::SwitchFixture { .. } => {
+        | Command::SwitchFixture { .. } | Command::RollbackFixture { .. } => {
             unreachable!("fixture commands handled before Steam discovery")
         }
         Command::Scan | Command::Doctor => {
