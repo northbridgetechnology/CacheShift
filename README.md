@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.1 read-only prefix preflight preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.2 verified disposable-fixture copy preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -58,6 +58,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Individual optimization plan and advisory destination capacity | Implemented, preview only |
 | JSON output | Implemented |
 | Read-only candidate prefix preflight | Implemented in M3.1; no write authorization |
+| Verified disposable-fixture copy | Implemented in M3.2; generated fixtures only, never live game data |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -73,7 +74,7 @@ M1 and M2 have been compiled, formatted, linted, tested and run on a native Stea
 - Rust and Cargo to build from source; GNU coreutils for capacity measurements.
 - Run as your normal desktop user, **not as root**.
 
-Flatpak Steam, manually registered libraries and other distributions/storage configurations require further implementation or compatibility validation. The initial build requires dependency sources or a local Cargo cache. The CLI runtime does not require internet access.
+Flatpak Steam, manually registered libraries and other distributions/storage configurations require further implementation or compatibility validation. The initial build requires dependency sources or a local Cargo cache. The CLI runtime does not require internet access. The copy-fixture test also uses GNU cp and sha256sum.
 
 ### Build and install the CLI
 
@@ -139,9 +140,20 @@ Preflight rebuilds a plan and checks only an eligible new HDD-to-SSD/NVMe prefix
 
 Exit codes: `0` for `not_applicable` or `checks_passed` (point-in-time observations only), `2` for `runtime_unverified` or `blocked`, `1` for operational errors. An uninspectable process no longer prevents independent read-only filesystem checks when no gaming process is observed and structural checks pass; the result remains `runtime_unverified`, not clearance. An observed gaming runtime, failed process scan, or failed structural check still blocks. Preflight never creates files, sends signals, or authorizes migration. It cannot prove exclusive access, quotas, inode availability, ACL/xattr/immutable flag support, or a consistent future copy; all must be addressed before a write-capable release. See [preflight scope and testing](docs/PREFLIGHT.md).
 
+### Verified disposable-fixture copy
+
+M3.2 adds a development-only copy test that creates its own tiny private, synthetic prefix on an HDD and copies it to a new SSD/NVMe workspace. It does not use Steam discovery or accept a game/prefix source path.
+
+```sh
+cacheshift copy-fixture --source-parent /path/to/hdd-parent \
+  --destination-parent /path/to/ssd-parent
+```
+
+Choose existing, ordinary user-owned directories outside Steam libraries on supported HDD and SSD/NVMe filesystems. The command creates new uniquely named fixture workspace directories; it will not remove them afterward. It verifies content hashes, tree layout, symlink target strings, hard-link topology and basic metadata, and compares source snapshots. It does **not** relocate, rename, back up or switch any live game prefix. See [M3.2 copy scope and validation](docs/COPY-FIXTURE.md).
+
 ## Safety and privacy
 
-- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration.
+- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture command writes only new isolated synthetic test trees.
 - Preserve existing data, launch settings, user-created links and backups; uncertain or conflicting paths require review.
 - Treat unavailable or ambiguously mounted libraries conservatively.
 - Future migrations must verify copied data, confirm stopped processes and preserve newer saves during rollback.

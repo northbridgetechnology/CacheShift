@@ -1,6 +1,6 @@
 use cacheshift_core::{
-    app_class, plan, preflight, scan, Game, Inventory, Library, Plan, PreflightReport,
-    PreflightStatus, Profile,
+    app_class, plan, preflight, run_copy_fixture, scan, CopyFixtureReport, Game, Inventory,
+    Library, Plan, PreflightReport, PreflightStatus, Profile,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -16,7 +16,7 @@ enum Format {
 #[command(
     name = "cacheshift",
     version,
-    about = "Read-only Linux Steam storage diagnostics (M3.1 preflight preview)"
+    about = "Linux Steam storage diagnostics and disposable fixture copy verification"
 )]
 struct Cli {
     #[arg(long, global = true)]
@@ -87,6 +87,13 @@ enum Command {
         reserve_gib: Option<u64>,
         #[arg(long)]
         account: Option<u64>,
+    },
+    /// Generate, copy and verify synthetic fixtures only; never a real game.
+    CopyFixture {
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        destination_parent: PathBuf,
     },
     Doctor,
 }
@@ -286,6 +293,36 @@ fn preflight_text(report: &PreflightReport) {
     println!("No files modified or processes stopped. No write authorization.");
 }
 
+fn copy_fixture_text(report: &CopyFixtureReport) {
+    println!("Disposable fixture copy: Verified");
+    println!(
+        "Source: {} [{}]",
+        report.source_prefix.display(),
+        mount_text(Some(&report.source_mount))
+    );
+    println!(
+        "Copy: {} [{}]",
+        report.copied_prefix.display(),
+        mount_text(Some(&report.destination_mount))
+    );
+    println!(
+        "Verified: {} directories, {} regular files, {} symlinks, {} hard-link groups, {} logical regular-file bytes",
+        report.summary.directories,
+        report.summary.regular_files,
+        report.summary.symlinks,
+        report.summary.hard_link_groups,
+        report.summary.logical_regular_bytes
+    );
+    for attribute in &report.verified_attributes {
+        println!("  [Passed] {attribute}");
+    }
+    for limitation in &report.deferred {
+        println!("  [Deferred] {limitation}");
+    }
+    println!("Original fixture unchanged on observed fields. Both workspaces retained.");
+    println!("Fixture only. No live Steam paths, configuration, or game links modified.");
+}
+
 fn select_game<'a>(
     inventory: &'a Inventory,
     app_id: u32,
@@ -304,6 +341,23 @@ fn select_game<'a>(
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
+    if let Command::CopyFixture {
+        source_parent,
+        destination_parent,
+    } = &cli.command
+    {
+        if cli.steam_root.is_some() {
+            return Err("copy-fixture does not accept --steam-root or use Steam discovery".into());
+        }
+        let report = run_copy_fixture(source_parent, destination_parent)?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            copy_fixture_text(&report);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -314,6 +368,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
     }
     match cli.command {
+        Command::CopyFixture { .. } => unreachable!("fixture handled before Steam discovery"),
         Command::Scan | Command::Doctor => {
             if matches!(cli.format, Format::Json) {
                 json(&inventory)?;

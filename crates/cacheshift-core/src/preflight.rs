@@ -135,7 +135,7 @@ fn uids(status: &str) -> Option<[u32; 4]> {
     ])
 }
 
-fn current_uid() -> Result<u32, String> {
+pub(crate) fn current_uid() -> Result<u32, String> {
     let status = fs::read_to_string("/proc/self/status").map_err(|e| e.to_string())?;
     let ids = uids(&status).ok_or("UID evidence unavailable")?;
     if ids[0] == 0 || ids.iter().any(|uid| *uid != ids[0]) {

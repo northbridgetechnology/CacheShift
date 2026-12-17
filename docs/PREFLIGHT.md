@@ -47,3 +47,7 @@ bash scripts/test-preflight-fixture.sh /path/to/hdd /path/to/ssd
 ```
 
 The script creates unique, tiny directories, a synthetic AppID, one test save and Wine-shaped literal links. It invokes CacheShift against the isolated Steam-shaped root, then verifies the save, links and empty destination are unchanged. It prints a repeat command and retains the fixture directories for explicit later cleanup. Run once with Steam open to observe a conservative block, and again after voluntarily exiting Steam to test the remaining gates. Uninspectable processes produce runtime_unverified (exit 2) if the independent checks succeed; observed gaming runtimes and unsupported storage remain blocked (exit 2). The test does not launch a game, create a real Proton prefix, or execute a migration.
+
+### CachyOS host validation
+
+A disposable ext4 HDD to Btrfs NVMe fixture on the original investigation host passed the source and destination identity, permission, mount, tree, capacity, mount recheck and path recheck observations (four directories, one regular file and two literal symlinks). Runtime remained explicitly unverified due to protected desktop process environments. This validates the independent read-only checks, not migration authorization.
