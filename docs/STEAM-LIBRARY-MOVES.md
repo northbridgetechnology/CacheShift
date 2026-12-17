@@ -59,3 +59,11 @@ The snapshot command always writes JSON to stdout, not a managed state directory
 Statuses: `Unchanged` means the observed library binding remains the same (not proof of unchanged content); `MoveCandidate` means the old registered library was observed with absent former manifest/install and a unique new ordinary install was observed; `Ambiguous` means multiple valid observed manifests; `Unverified` means evidence was missing, unstable or conflicting. Exit 0 means unchanged, 2 means review required (including a move candidate), 1 means operational/invalid snapshot error.
 
 Prefix continuity is reported separately: same observed resolved directory identity, different observed directory, missing, or unverified. It is not evidence of the current save content, cache hits, runtime routing, or Steam's precise Move Install behavior. A missing old mount, changed identity or a discovery warning prevents a positive move classification; offline unrelated libraries may still hide duplicates. Mount IDs may change after reboot. A baseline is user-provided unauthenticated evidence: it is not a stable managed identity, adoption, rebind transaction, or backup index. No repairs, launch-option changes, runtime exclusion, or persistent managed records are enabled by this preview.
+
+For a repeatable synthetic cross-filesystem validation (not Steam's actual move implementation), run:
+
+```sh
+bash scripts/test-library-move-fixture.sh /path/to/hdd-parent /path/to/ssd-parent
+```
+
+It creates fresh retained workspaces, exports a baseline, simulates registering a new library and moving the synthetic install, preserves a generated link, then observes missing and divergent prefix cases. It refuses obvious Steam library paths and does not invoke Steam. The expected exit codes from the individual reviews are 0, 2, 2, 2; the script returns success only if the named states also match.
