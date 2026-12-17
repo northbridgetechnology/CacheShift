@@ -167,7 +167,10 @@ fn systemd_user_manager(path: &Path, status: &str, uid: u32) -> bool {
     let Ok(cmdline) = fs::read(path.join("cmdline")) else {
         return false;
     };
-    let args: Vec<_> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+    let args: Vec<_> = cmdline
+        .split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .collect();
     args.len() == 2
         && (args[0] == b"/usr/lib/systemd/systemd"
             || args[0] == b"/lib/systemd/systemd"
@@ -188,8 +191,7 @@ fn protected_user_session_process(proc: &Path, path: &Path, status: &str, uid: u
     {
         return false;
     }
-    let Some(parent) = status_field(status, "PPid:").and_then(|s| s.parse::<u32>().ok())
-    else {
+    let Some(parent) = status_field(status, "PPid:").and_then(|s| s.parse::<u32>().ok()) else {
         return false;
     };
     let parent_path = proc.join(parent.to_string());
@@ -202,7 +204,10 @@ fn protected_user_session_process(proc: &Path, path: &Path, status: &str, uid: u
     let Ok(cmdline) = fs::read(path.join("cmdline")) else {
         return false;
     };
-    let args: Vec<_> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+    let args: Vec<_> = cmdline
+        .split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .collect();
     args.len() == 1 && (args[0] == b"(sd-pam)" || args[0] == b"sd-pam")
 }
 
@@ -726,8 +731,8 @@ mod tests {
         assert!(passed.contains("[3187, 3188]"));
 
         // A readable environment with Steam markers is never exempted.
-        let blocked = runtime_snapshot_with(proc, 1000, |_| Ok(b"SteamAppId=42\0".to_vec()))
-            .unwrap_err();
+        let blocked =
+            runtime_snapshot_with(proc, 1000, |_| Ok(b"SteamAppId=42\0".to_vec())).unwrap_err();
         assert!(blocked.contains("may be active"));
 
         // Process name, parent and command line alone are insufficient.
