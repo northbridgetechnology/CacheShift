@@ -1,44 +1,169 @@
 # CacheShift
 
-Linux gaming storage optimization and cache management. **Keep games where they are; place performance-sensitive data on faster storage.**
+**Keep games where they are. Place performance-sensitive data on faster storage.**
 
-CacheShift is an offline-first Rust CLI and planned native egui desktop application. Arch Linux/CachyOS and native Steam are the first target. MIT licensed.
+CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-## Status: M2 planning preview
+**Status:** early development — M2 read-only planning preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
-Read-only native Steam discovery, library and PCI GPU inventory, standard Proton prefix/Steam shader cache inspection, and JSON export. The M2 preview adds single-app optimization planning, basic infrastructure AppID classification, a destination capacity estimate, and read-only inspection of supported literal private cache launch assignments. Migrations, launch-option editing, batch plans, GUI, performance monitoring and rollback are not implemented yet. No Steam files or configuration are changed. Detected cache paths do not prove actual shader reuse. External libraries in conventional mount directories without a dedicated observed mount are conservatively skipped.
+## Why CacheShift exists
 
-## Start here
+CacheShift began with a real troubleshooting session involving Path of Exile 2 installed in a secondary Steam library on a mechanical HDD. The game loaded very slowly and appeared to regenerate shaders frequently. Steam's Storage interface showed shader-cache usage for the primary drive, but no cache for the game in the secondary library.
 
-- [Development blueprint](docs/DEVELOPMENT-BLUEPRINT.md): scope, interfaces, migration safety and roadmap.
-- [Test strategy](docs/TEST-STRATEGY.md): tests and release gates.
-- [Architecture decisions](docs/DECISIONS.md): decision log.
+Inspired by [ValveSoftware/steam-for-linux issue #11547](https://github.com/ValveSoftware/steam-for-linux/issues/11547), the investigation examined Steam's configuration, Proton compatibility data, game-specific caches, the running game's environment, GPU driver caches and actual disk performance.
 
-## Local development
+Several important findings emerged:
 
-On a Rust-equipped Linux host, from the repository root:
+- Steam's shader pre-caching was initially disabled. Even after re-enabling it, the expected Steam-managed cache directory for the game was absent at the time of inspection.
+- The game's approximately 961 MiB Proton prefix, including application-specific caches, resided on the HDD.
+- The HDD reached 100% utilization during two diagnostic samples, with average read request latency of approximately 390–500 ms. The NVMe showed much lower latency in those same samples.
+- Dedicated NVIDIA and VKD3D cache directories on the NVMe persisted and grew across observed game launches.
+- A manually copied and verified Proton prefix was linked from the original library to the NVMe, keeping the original prefix as a backup. The game launched successfully without moving its installation.
+
+| Observed metric | Diagnostic results |
+| --- | --- |
+| HDD utilization | 100% in both captured samples |
+| HDD average read latency | 390.45–500.32 ms |
+| NVMe average read latency | 0.97–4.55 ms |
+| Dedicated NVIDIA cache | Approximately 48 → 179 MiB |
+| Dedicated VKD3D cache | Approximately 2.3 → 3.2 MiB |
+
+These observations motivated a repeatable, safer workflow for other Linux gamers. They are not controlled before/after benchmarks. The investigation did not establish the cause of all loading delays, shader-cache hit rates, or a measured performance gain. Missing Steam shader-cache directories alone are not evidence of a defect.
+
+**Read the full [original Path of Exile 2 case study](docs/CASE-STUDY-POE2.md)** for hardware configuration, diagnostic findings, the manual experiment and its limitations.
+
+## The approach
+
+CacheShift is designed to optimize the placement of selected gaming data, not automatically move your entire Steam library.
+
+| Component | Intended policy |
+| --- | --- |
+| Game installation and assets | Leave in the current library by default |
+| Proton compatibility prefix | Inspect first; eventually offer verified relocation to SSD/NVMe while retaining the source backup |
+| NVIDIA driver cache | Inspect existing private cache settings; eventually offer compatible, per-game cache isolation |
+| VKD3D pipeline cache | Treat separately from Steam and NVIDIA caches; configure only when applicable |
+| Steam-managed shader cache | Inspect and preserve; never automatically toggle global Steam shader pre-caching |
+| Backups and saves | Retain backups until explicit removal; preserve current data during rollback |
+
+A Proton prefix is **not** simply a disposable cache. It may contain game saves, settings, installed components and other irreplaceable data. CacheShift does not promise to eliminate all loading bottlenecks while game assets remain on a slower drive.
+
+## Current functionality
+
+| Capability | Status |
+| --- | --- |
+| Native Steam and library discovery, including offline libraries | Implemented |
+| Installed app and basic GPU/storage inventory | Implemented |
+| Proton prefix and Steam shader-cache path inspection | Implemented |
+| Existing symlink and supported literal cache launch-setting detection | Implemented, read-only |
+| Individual optimization plan and advisory destination capacity | Implemented, preview only |
+| JSON output | Implemented |
+| Existing manually optimized game adoption | Review only; no adoption writes |
+| Manual library registration, batch planning, migration, launch-option editing | Planned |
+| Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
+
+M1 and M2 have been compiled, formatted, linted, tested and run on a native Steam/CachyOS host. All 11 tests in the M2 baseline passed locally; GitHub Actions Rust checks also passed. Real-host M2 tests confirmed that a manually relocated Path of Exile 2 prefix was recognized without migration, an already-fast prefix was left alone, and a known Proton infrastructure app was excluded. This is validation of discovery and preview behavior, not transactional execution.
+
+## Getting started
+
+### Requirements
+
+- Linux (initially tested on CachyOS, with Arch Linux as the first distribution target).
+- Native Steam and access to your Steam library directories for discovery.
+- Rust and Cargo to build from source; GNU coreutils for capacity measurements.
+- Run as your normal desktop user, **not as root**.
+
+Flatpak Steam, manually registered libraries and other distributions/storage configurations require further implementation or compatibility validation. The initial build requires dependency sources or a local Cargo cache. The CLI runtime does not require internet access.
+
+### Build and install the CLI
 
 ```sh
-cargo fmt --all
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo run -p cacheshift-cli -- scan
-cargo run -p cacheshift-cli -- libraries list
-cargo run -p cacheshift-cli -- games list
-cargo run -p cacheshift-cli -- analyze 2694490
-cargo run -p cacheshift-cli -- doctor --format json
-cargo run -p cacheshift-cli -- plan 2694490 --profile balanced
-cargo run -p cacheshift-cli -- plan 2694490 --profile conservative --format json
+git clone https://github.com/northbridgetechnology/CacheShift.git
+cd CacheShift
+cargo install --path crates/cacheshift-cli --locked
+cacheshift --help
 ```
 
-Use `--steam-root PATH` for a non-default native Steam installation or multiple detected installations. `analyze` accepts `--library PATH` to disambiguate duplicate app IDs. The first build requires access to Rust dependency sources or a local dependency cache; the runtime does not require network access.
+If the installed binary is not found, ensure Cargo's bin directory (normally `$HOME/.cargo/bin`) is in your PATH, or use the development command `cargo run --locked -p cacheshift-cli --` followed by the desired arguments.
 
-First validate output on an Arch/CachyOS host. Known limitations: Flatpak/other providers, manually registered paths, complex storage topologies, actual renderer/tool detection, and measured cache sizes are planned. The planner uses observed GNU df capacity and a GNU du apparent-size estimate plus padding only for an eligible HDD-prefix candidate; these are not transactional write preflight. Literal private NVIDIA/VKD3D cache paths are observations from supported Steam launch-option forms only, not runtime proof. Manifest sizes are metadata, not measured disk allocation. PCI device vendor/driver are observed, not evidence of the active game GPU.
+### Discover, analyze and preview
 
-## Safety policy
+```sh
+cacheshift scan
+cacheshift libraries list
+cacheshift games list
+cacheshift analyze 2694490
+cacheshift plan 2694490 --profile balanced
+```
 
-Do not run CacheShift as root. Never test migrations on a live prefix first. Keep all original data; refuse unavailable drives and conflicts. Prefixes may contain saves, and rollback must preserve newer data. Cache persistence does not prove cache hit rates or faster loading.
+Replace `2694490` (Path of Exile 2's Steam AppID) with an installed title from your game list.
 
-M1 was compiled, formatted, linted, tested and run successfully on a real native Steam/CachyOS host. M2 compiled and all 11 tests passed in GitHub Actions; Clippy completed successfully. Formatting was applied using CI output. Real-host validation of the planning commands remains pending.
+For structured output and an advisory storage reserve:
 
-The `plan` command is always a preview: it has no apply mode. Optional `--destination PATH` specifies the managed data root, `--reserve-gib N` changes the advisory free-space reserve (default 50 GiB), and `--account ID` selects a numeric local Steam userdata directory if ambiguous. Built-in profiles are compiled policies for this preview; external TOML import is not implemented. Existing symlinks and manual cache paths remain untouched. Do not use plan output as a migration script.
+```sh
+cacheshift doctor --format json
+cacheshift plan 2694490 --profile conservative --format json
+cacheshift plan 2694490 --profile balanced --reserve-gib 50 --format json
+```
+
+Use `--steam-root PATH` for a non-default native installation or multiple detected installations. `analyze` and `plan` accept `--library PATH` to disambiguate duplicate AppIDs. Planning accepts `--destination PATH` for the proposed managed data root and `--account ID` if the local Steam userdata account is ambiguous.
+
+### Example: recognizing an existing manual optimization
+
+A condensed, anonymized result from the real-host M2 preview of Path of Exile 2:
+
+```text
+Optimization plan: Path of Exile 2 (2694490)
+Profile: Balanced | Decision: adoption_review | Preview only
+
+Game assets:                 no_action
+Proton prefix:               existing_fast_link
+NVIDIA driver cache:         configured_review
+VKD3D pipeline cache:        configured_review
+Steam-managed shader cache:  no_action
+Historical prefix backup:    review
+
+No files modified. This is not an executable migration plan.
+```
+
+The existing NVMe prefix link and configured cache directories were recognized and left untouched. The historical backup's provenance and the cache settings' actual runtime usage were not assumed. The `plan` command has no apply mode.
+
+## Safety and privacy
+
+- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration.
+- Preserve existing data, launch settings, user-created links and backups; uncertain or conflicting paths require review.
+- Treat unavailable or ambiguously mounted libraries conservatively.
+- Future migrations must verify copied data, confirm stopped processes and preserve newer saves during rollback.
+- Future Steam shutdown must require user approval; backups must remain until explicitly removed.
+- Offline-first design; no daemon or background telemetry. Optional update checks and community profiles are planned.
+- Do not treat missing directories or cache file growth as evidence of shader-cache misses or hits.
+
+See [test strategy and release gates](docs/TEST-STRATEGY.md) for the planned migration and recovery requirements.
+
+## Known limitations
+
+Discovery currently targets native Steam; external libraries in conventional mount directories without a dedicated observed mount are conservatively skipped. The planner uses observed GNU `df` capacity and a GNU `du` apparent-size estimate plus padding only for an eligible HDD-prefix candidate. These are advisory estimates, not transactional write preflight. Literal private NVIDIA/VKD3D cache paths are observations from supported Steam launch-option forms only, not runtime proof. Manifest sizes are metadata, not measured disk allocation. PCI device vendor/driver are observed, not evidence of the active game GPU. Actual renderer/tool detection, detailed cache measurements and complex storage topologies require further validation. Basic infrastructure AppID classification is not exhaustive. Built-in profiles are compiled policies for this preview; external TOML import is not implemented.
+
+## Development
+
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
+```
+
+- [Development blueprint](docs/DEVELOPMENT-BLUEPRINT.md) — scope, interfaces and roadmap.
+- [Architecture decisions](docs/DECISIONS.md) — design rationale.
+- [Test strategy](docs/TEST-STRATEGY.md) — test matrix and release gates.
+- [Changelog](CHANGELOG.md) — development changes.
+- [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
+
+Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+## Contributing
+
+Reports of storage layouts, cache configurations, compatibility problems and repeatable test cases are welcome through [GitHub Issues](https://github.com/northbridgetechnology/CacheShift/issues). Remove user paths, account identifiers, secrets and unrelated personal details before sharing logs. Test write operations only with disposable fixtures until migration safety gates are satisfied.
+
+## License
+
+[MIT](LICENSE). CacheShift is an independent community project and is not affiliated with Valve, Grinding Gear Games or GPU vendors.
