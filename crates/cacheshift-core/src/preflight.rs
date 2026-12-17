@@ -182,18 +182,19 @@ fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
             .find_map(|l| l.strip_prefix("Name:"))
             .ok_or("Process name evidence unavailable")?
             .trim();
-        let detected =
-            if runtime_name(name) {
-                true
-            } else {
-                match fs::read(path.join("environ")) {
-                    Ok(env) => runtime_environment(&env),
-                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    Err(_) => return Err(format!(
+        let detected = if runtime_name(name) {
+            true
+        } else {
+            match fs::read(path.join("environ")) {
+                Ok(env) => runtime_environment(&env),
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(_) => {
+                    return Err(format!(
                         "Same-user process {pid} could not be inspected; runtime state unknown."
-                    )),
+                    ))
                 }
-            };
+            }
+        };
         if detected {
             active.push(pid);
         }
