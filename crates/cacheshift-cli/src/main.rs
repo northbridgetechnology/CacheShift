@@ -2,10 +2,11 @@ use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, track_add, track_list,
-    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport,
-    JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile,
-    ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
-    RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
+    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory,
+    JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport,
+    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
+    RollbackFixtureReport, RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage,
+    SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;

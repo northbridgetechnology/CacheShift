@@ -199,16 +199,18 @@ fn validate_chain(records: &[Record], id: &str) -> Result<(), String> {
         }
         record.baseline.library()?;
         if index == 0 {
-            if record.event != Event::TrackCreated || !record.acknowledged_offline_libraries.is_empty() {
+            if record.event != Event::TrackCreated
+                || !record.acknowledged_offline_libraries.is_empty()
+            {
                 return Err("Tracking history must begin with creation".into());
             }
         } else {
             let previous = &records[index - 1];
             if record.event != Event::BindingReviewed
-                || !admissible(&compare_baselines(
-                    previous.baseline.clone(),
-                    record.baseline.clone(),
-                )?, &record.acknowledged_offline_libraries)
+                || !admissible(
+                    &compare_baselines(previous.baseline.clone(), record.baseline.clone())?,
+                    &record.acknowledged_offline_libraries,
+                )
             {
                 return Err("Invalid observed library-binding transition".into());
             }
@@ -373,7 +375,9 @@ fn record_rebind_with_ack(
         return Err("Expected current library must be an absolute path".into());
     }
     let report = review_baseline(root, last.baseline.clone())?;
-    if !admissible(&report, acknowledged) || report.current_library.as_deref() != Some(expected_library) {
+    if !admissible(&report, acknowledged)
+        || report.current_library.as_deref() != Some(expected_library)
+    {
         return Err("Binding review refused: require a unique observed move, same resolved prefix, exact expected library, and exact explicit acknowledgement of any library observed offline in both snapshots".into());
     }
     let (directory, meta) = state.child(id)?;
@@ -392,7 +396,11 @@ fn record_rebind_with_ack(
         tracking_id: id.into(),
         revision,
         event: Event::BindingReviewed,
-        acknowledged_offline_libraries: { let mut paths = acknowledged.to_vec(); paths.sort(); paths },
+        acknowledged_offline_libraries: {
+            let mut paths = acknowledged.to_vec();
+            paths.sort();
+            paths
+        },
         baseline: fresh.current,
     };
     state.check_child(&directory, &meta)?;
@@ -435,7 +443,14 @@ pub fn track_rebind(
     expected_library: &Path,
     root: Option<&Path>,
 ) -> Result<TrackingSummary, String> {
-    track_rebind_with_offline_ack(state_dir, id, expected_revision, expected_library, root, &[])
+    track_rebind_with_offline_ack(
+        state_dir,
+        id,
+        expected_revision,
+        expected_library,
+        root,
+        &[],
+    )
 }
 
 /// Append only an observation after explicit acknowledgement of unrelated,
@@ -449,11 +464,24 @@ pub fn track_rebind_with_offline_ack(
     acknowledged: &[PathBuf],
 ) -> Result<TrackingSummary, String> {
     let state = StateRoot::open(state_dir, preflight::current_uid()?, true, true)?;
-    record_rebind_with_ack(&state, id, expected_revision, expected_library, root, acknowledged)
+    record_rebind_with_ack(
+        &state,
+        id,
+        expected_revision,
+        expected_library,
+        root,
+        acknowledged,
+    )
 }
 
 #[cfg(test)]
-fn record_rebind(state: &StateRoot, id: &str, expected_revision: u32, expected_library: &Path, root: Option<&Path>) -> Result<TrackingSummary, String> {
+fn record_rebind(
+    state: &StateRoot,
+    id: &str,
+    expected_revision: u32,
+    expected_library: &Path,
+    root: Option<&Path>,
+) -> Result<TrackingSummary, String> {
     record_rebind_with_ack(state, id, expected_revision, expected_library, root, &[])
 }
 
@@ -604,7 +632,15 @@ mod tests {
         assert_eq!(observed.review.status, MoveStatus::MoveCandidate);
         assert!(!observed.review.unresolved_libraries.is_empty());
         assert!(record_rebind(&state, &created.tracking_id, 0, &f.new, Some(&f.root)).is_err());
-        assert!(record_rebind_with_ack(&state, &created.tracking_id, 0, &f.new, Some(&f.root), &[offline]).is_err());
+        assert!(record_rebind_with_ack(
+            &state,
+            &created.tracking_id,
+            0,
+            &f.new,
+            Some(&f.root),
+            &[offline]
+        )
+        .is_err());
     }
 
     #[test]
@@ -620,11 +656,28 @@ mod tests {
         let before = fs::read(&original).unwrap();
         f.moved(true);
         let observed = review(&state, id, Some(&f.root)).unwrap();
-        assert_eq!(observed.review.acknowledgeable_offline_libraries, vec![a.clone(), b.clone()]);
-        for wrong in [vec![], vec![a.clone()], vec![a.clone(), a.clone()], vec![a.clone(), f.old.clone()], vec![a.clone(), b.clone(), f.new.clone()]] {
+        assert_eq!(
+            observed.review.acknowledgeable_offline_libraries,
+            vec![a.clone(), b.clone()]
+        );
+        for wrong in [
+            vec![],
+            vec![a.clone()],
+            vec![a.clone(), a.clone()],
+            vec![a.clone(), f.old.clone()],
+            vec![a.clone(), b.clone(), f.new.clone()],
+        ] {
             assert!(record_rebind_with_ack(&state, id, 0, &f.new, Some(&f.root), &wrong).is_err());
         }
-        let rebound = record_rebind_with_ack(&state, id, 0, &f.new, Some(&f.root), &[b.clone(), a.clone()]).unwrap();
+        let rebound = record_rebind_with_ack(
+            &state,
+            id,
+            0,
+            &f.new,
+            Some(&f.root),
+            &[b.clone(), a.clone()],
+        )
+        .unwrap();
         assert_eq!(rebound.tracking_id, *id);
         assert_eq!(rebound.revision, 1);
         assert_eq!(rebound.acknowledged_offline_libraries, vec![a, b]);
@@ -653,7 +706,15 @@ mod tests {
         assert!(legacy_review.acknowledgeable_offline_libraries.is_empty());
         assert!(!admissible(&legacy_review, std::slice::from_ref(&offline)));
         fs::create_dir_all(offline.join("steamapps")).unwrap();
-        assert!(record_rebind_with_ack(&state, &created.tracking_id, 0, &f.new, Some(&f.root), std::slice::from_ref(&offline)).is_err());
+        assert!(record_rebind_with_ack(
+            &state,
+            &created.tracking_id,
+            0,
+            &f.new,
+            Some(&f.root),
+            std::slice::from_ref(&offline)
+        )
+        .is_err());
         assert!(record_rebind(&state, &created.tracking_id, 0, &f.new, Some(&f.root)).is_err());
     }
 
