@@ -385,6 +385,7 @@ fn same_dir(path: &Path, earlier: &Metadata) -> bool {
 fn reserve_workspace(parent: &Path, prefix: &str) -> Result<PathBuf, String> {
     tempfile::Builder::new()
         .prefix(prefix)
+        .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)
         .map(|directory| directory.keep())
         .map_err(|e| {
@@ -393,6 +394,51 @@ fn reserve_workspace(parent: &Path, prefix: &str) -> Result<PathBuf, String> {
                 parent.display()
             )
         })
+}
+
+// Validate the workspace itself, not just its parent (which may have a
+// different permission mode). Keep individual failure reasons actionable.
+fn check_workspace(
+    path: &Path,
+    earlier: &Metadata,
+    expected_mount: &Mount,
+    mounts: &[Mount],
+    uid: u32,
+) -> Result<(), String> {
+    let current = ordinary_dir(path)?;
+    if current.uid() != uid {
+        return Err(format!(
+            "Fixture workspace owner mismatch at {}: expected UID {uid}, observed {}",
+            path.display(),
+            current.uid()
+        ));
+    }
+    let mode = current.mode() & 0o777;
+    if mode != 0o700 {
+        return Err(format!(
+            "Fixture workspace permission mismatch at {}: expected 0700, observed {mode:04o}",
+            path.display()
+        ));
+    }
+    if current.dev() != earlier.dev() || current.ino() != earlier.ino() {
+        return Err(format!("Fixture workspace identity changed at {}", path.display()));
+    }
+    if storage::for_path(mounts, path) != Some(expected_mount) {
+        return Err(format!(
+            "Fixture workspace mount changed at {}: expected mount ID {} ({})",
+            path.display(),
+            expected_mount.id,
+            expected_mount.device
+        ));
+    }
+    if let Some(nested) = mounts.iter().find(|m| m.target.starts_with(path)) {
+        return Err(format!(
+            "Unexpected mount at or beneath fixture workspace {}: {}",
+            path.display(),
+            nested.target.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Generate and copy a fresh, disposable fixture from a supported HDD parent
@@ -416,12 +462,16 @@ pub fn run_copy_fixture(
     // Check the selected parents again before creating new, private test trees.
     let parent_guard = || -> Result<(), String> {
         let mounts = storage::read()?;
-        if !same_dir(source_parent, &source_parent_meta)
-            || !same_dir(destination_parent, &destination_parent_meta)
-            || storage::for_path(&mounts, source_parent) != Some(&source_mount)
-            || storage::for_path(&mounts, destination_parent) != Some(&destination_mount)
-        {
-            return Err("Fixture parent identities or mounts changed".into());
+        for (path, meta, mount) in [
+            (source_parent, &source_parent_meta, &source_mount),
+            (destination_parent, &destination_parent_meta, &destination_mount),
+        ] {
+            if !same_dir(path, meta) {
+                return Err(format!("Fixture parent identity changed at {}", path.display()));
+            }
+            if storage::for_path(&mounts, path) != Some(mount) {
+                return Err(format!("Fixture parent mount changed at {}", path.display()));
+            }
         }
         Ok(())
     };
@@ -453,17 +503,7 @@ pub fn run_copy_fixture(
                     &destination_mount,
                 ),
             ] {
-                let current = ordinary_dir(path)?;
-                if current.uid() != uid
-                    || current.mode() & 0o077 != 0
-                    || !same_dir(path, meta)
-                    || storage::for_path(&mounts, path) != Some(mount)
-                    || mounts.iter().any(|m| m.target.starts_with(path))
-                {
-                    return Err(
-                        "Fixture workspace identity, privacy or mount boundary changed".into(),
-                    );
-                }
+                check_workspace(path, meta, mount, &mounts, uid)?;
             }
             Ok(())
         };
@@ -509,6 +549,41 @@ pub fn run_copy_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_workspace_is_private_and_guard_reports_exact_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = reserve_workspace(temp.path(), "copy-test.").unwrap();
+        let meta = ordinary_dir(&workspace).unwrap();
+        let uid = meta.uid();
+        assert_eq!(meta.mode() & 0o777, 0o700);
+        let mounts = storage::read().unwrap();
+        let mount = storage::for_path(&mounts, &workspace).unwrap();
+        check_workspace(&workspace, &meta, mount, &mounts, uid).unwrap();
+
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(0o755)).unwrap();
+        let error = check_workspace(&workspace, &meta, mount, &mounts, uid).unwrap_err();
+        assert!(error.contains("expected 0700, observed 0755"));
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let other = tempfile::tempdir().unwrap();
+        let other_meta = fs::metadata(other.path()).unwrap();
+        let error = check_workspace(&workspace, &other_meta, mount, &mounts, uid).unwrap_err();
+        assert!(error.contains("identity changed"));
+
+        let mut other_mount = mount.clone();
+        other_mount.id = other_mount.id.wrapping_add(1);
+        let error = check_workspace(&workspace, &meta, &other_mount, &mounts, uid).unwrap_err();
+        assert!(error.contains("mount changed"));
+
+        let mut mounts_with_nested = mounts.clone();
+        let mut nested = other_mount;
+        nested.target = workspace.join("nested");
+        mounts_with_nested.push(nested);
+        let error = check_workspace(&workspace, &meta, mount, &mounts_with_nested, uid).unwrap_err();
+        assert!(error.contains("Unexpected mount at or beneath"));
+        assert!(workspace.is_dir());
+    }
 
     #[test]
     fn archive_copy_verifies_fixture_and_literal_links() {
