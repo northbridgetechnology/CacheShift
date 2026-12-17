@@ -198,13 +198,20 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
 // inserting the new assignment. Refuse more than the supported literal subset.
 pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<String, String> {
     let settings = settings_from_options(raw)?;
-    if settings.other_assignments || settings.paths.contains_key(key) || settings.values.contains_key(key) {
+    if settings.other_assignments
+        || settings.paths.contains_key(key)
+        || settings.values.contains_key(key)
+    {
         return Err("existing or unreviewed assignment; no replacement".into());
     }
     let (toggle, other_path, other_toggle) = match key {
         NVIDIA_PATH => (Some(NVIDIA_ENABLE), None, None),
         VKD3D_PATH => (None, None, None),
-        DXVK_PATH => (Some(DXVK_ENABLE), Some(DXVK_LEGACY_PATH), Some(DXVK_LEGACY_ENABLE)),
+        DXVK_PATH => (
+            Some(DXVK_ENABLE),
+            Some(DXVK_LEGACY_PATH),
+            Some(DXVK_LEGACY_ENABLE),
+        ),
         DXVK_LEGACY_PATH => (Some(DXVK_LEGACY_ENABLE), Some(DXVK_PATH), Some(DXVK_ENABLE)),
         _ => return Err("unsupported cache assignment".into()),
     };
@@ -215,15 +222,25 @@ pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<Stri
         return Err("disabled cache or conflicting DXVK generation".into());
     }
     let value = path.to_str().ok_or("non-UTF-8 fixture path")?;
-    if !path.is_absolute() || path == Path::new("/") || value.len() > 4096
-        || path.components().any(|c| matches!(c, std::path::Component::ParentDir))
-        || !value.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._- ".contains(&c))
+    if !path.is_absolute()
+        || path == Path::new("/")
+        || value.len() > 4096
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || !value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/._- ".contains(&c))
     {
         return Err("unsupported literal fixture path".into());
     }
     let assignment = format!("{key}=\"{value}\"");
     let trimmed = raw.trim_start_matches([' ', '\t']);
-    if !trimmed.is_ascii() || trimmed.chars().any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t')) {
+    if !trimmed.is_ascii()
+        || trimmed
+            .chars()
+            .any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t'))
+    {
         return Err("unsupported launch whitespace or characters".into());
     }
     let changed = if trimmed.is_empty() {

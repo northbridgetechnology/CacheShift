@@ -54,7 +54,10 @@ enum Token {
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     let skipped = input.len() - input.trim_start_matches('\u{feff}').len();
-    let mut chars = input.char_indices().skip_while(|(i, _)| *i < skipped).peekable();
+    let mut chars = input
+        .char_indices()
+        .skip_while(|(i, _)| *i < skipped)
+        .peekable();
     let mut tokens = Vec::new();
     while let Some((start, c)) = chars.next() {
         match c {

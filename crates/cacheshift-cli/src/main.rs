@@ -1,14 +1,14 @@
-use cacheshift_core::{run_launch_fixture, LaunchFixtureScenario, LaunchFixtureStatus,
+use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_compare,
-    shader_plan, shader_report, shader_runtime, shader_snapshot, track_add, track_list,
-    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
-    GraphicsBackend, Inventory, JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan,
-    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
-    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison,
-    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
-    SwitchStage, SwitchStop, TrackingSummary,
+    run_launch_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan,
+    shader_compare, shader_plan, shader_report, shader_runtime, shader_snapshot, track_add,
+    track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
+    GraphicsBackend, Inventory, JournalReport, JournalStage, LaunchFixtureScenario,
+    LaunchFixtureStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
+    Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
+    RollbackStage, RollbackStop, ShaderComparison, ShaderPlan, ShaderPlanOptions, ShaderReport,
+    ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -940,25 +940,43 @@ fn tracking_text(report: &TrackingSummary) {
 fn run(cli: Cli) -> Result<ExitCode, String> {
     if let Command::LaunchFixture { parent, scenario } = &cli.command {
         if cli.steam_root.is_some() {
-            return Err("launch-fixture does not accept --steam-root or existing configuration".into());
+            return Err(
+                "launch-fixture does not accept --steam-root or existing configuration".into(),
+            );
         }
         let report = run_launch_fixture(parent, (*scenario).into())?;
         if matches!(cli.format, Format::Json) {
             json(&report)?;
         } else {
-            println!("Disposable launch configuration fixture: {:?}", report.status);
+            println!(
+                "Disposable launch configuration fixture: {:?}",
+                report.status
+            );
             println!("Workspace: {}", report.workspace.display());
             println!("Synthetic AppID: {}", report.fixture_app_id);
             println!("Original backup verified: {}", report.backup_verified);
             println!("Scoped edit verified: {}", report.scoped_edit_verified);
-            println!("Applied configuration verified: {}", report.applied_verified);
-            println!("Exact original bytes restored: {}", report.restored_exact_bytes);
-            println!("Conflicting edit preserved: {}", report.conflicting_edit_preserved);
+            println!(
+                "Applied configuration verified: {}",
+                report.applied_verified
+            );
+            println!(
+                "Exact original bytes restored: {}",
+                report.restored_exact_bytes
+            );
+            println!(
+                "Conflicting edit preserved: {}",
+                report.conflicting_edit_preserved
+            );
             for note in &report.notes {
                 println!("- {note}");
             }
         }
-        return Ok(if report.status == LaunchFixtureStatus::Restored { ExitCode::SUCCESS } else { ExitCode::from(2) });
+        return Ok(if report.status == LaunchFixtureStatus::Restored {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
     }
 
     if let Command::CopyFixture {
