@@ -143,14 +143,92 @@ fn runtime_environment(bytes: &[u8]) -> bool {
     })
 }
 
-// A conservative same-user process snapshot. No signals, no command lines or
-// environment values in output. Any uninspectable relevant process blocks.
+fn status_field<'a>(status: &'a str, field: &str) -> Option<&'a str> {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(field))
+        .map(str::trim)
+}
+
+fn in_user_init_scope(path: &Path, uid: u32) -> bool {
+    let expected = format!("0::/user.slice/user-{uid}.slice/user@{uid}.service/init.scope");
+    fs::read_to_string(path.join("cgroup"))
+        .is_ok_and(|cgroup| cgroup.lines().any(|line| line == expected))
+}
+
+fn systemd_user_manager(path: &Path, status: &str, uid: u32) -> bool {
+    if uids(status) != Some([uid; 4])
+        || status_field(status, "Name:") != Some("systemd")
+        || status_field(status, "PPid:") != Some("1")
+        || !in_user_init_scope(path, uid)
+    {
+        return false;
+    }
+    let Ok(cmdline) = fs::read(path.join("cmdline")) else {
+        return false;
+    };
+    let args: Vec<_> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+    args.len() == 2
+        && (args[0] == b"/usr/lib/systemd/systemd"
+            || args[0] == b"/lib/systemd/systemd"
+            || args[0] == b"/usr/bin/systemd")
+        && args[1] == b"--user"
+}
+
+// Only exempt an unreadable environment for a corroborated systemd user
+// manager or its PAM helper; neither name alone nor a general allowlist suffices.
+// These process observations are not an exclusive-access guarantee.
+fn protected_user_session_process(proc: &Path, path: &Path, status: &str, uid: u32) -> bool {
+    if systemd_user_manager(path, status, uid) {
+        return true;
+    }
+    if uids(status) != Some([uid; 4])
+        || !matches!(status_field(status, "Name:"), Some("(sd-pam)" | "sd-pam"))
+        || !in_user_init_scope(path, uid)
+    {
+        return false;
+    }
+    let Some(parent) = status_field(status, "PPid:").and_then(|s| s.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    let parent_path = proc.join(parent.to_string());
+    let Ok(parent_status) = fs::read_to_string(parent_path.join("status")) else {
+        return false;
+    };
+    if !systemd_user_manager(&parent_path, &parent_status, uid) {
+        return false;
+    }
+    let Ok(cmdline) = fs::read(path.join("cmdline")) else {
+        return false;
+    };
+    let args: Vec<_> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+    args.len() == 1 && (args[0] == b"(sd-pam)" || args[0] == b"sd-pam")
+}
+
+fn process_disappeared(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
+}
+
+// A conservative same-user process snapshot. Look at all visible processes so
+// an unreadable unrelated environment cannot hide an observed Steam process.
+// No signals, command lines or environment values in output.
 fn runtime_snapshot(uid: u32) -> Result<String, String> {
     runtime_snapshot_at(Path::new("/proc"), uid)
 }
 
 fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
+    runtime_snapshot_with(proc, uid, |path| fs::read(path))
+}
+
+fn runtime_snapshot_with(
+    proc: &Path,
+    uid: u32,
+    read_environment: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
+) -> Result<String, String> {
     let mut active = Vec::new();
+    let mut unknown = Vec::new();
+    let mut protected = Vec::new();
     for entry in fs::read_dir(proc).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name();
@@ -160,53 +238,72 @@ fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
         let path = entry.path();
         let status = match fs::read_to_string(path.join("status")) {
             Ok(status) => status,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == ErrorKind::NotFound && process_disappeared(&path) => continue,
             Err(_) => {
-                return Err(format!(
-                    "Process {pid} status unavailable; cannot establish runtime observation."
-                ))
+                unknown.push(pid);
+                continue;
             }
         };
-        let ids = uids(&status).ok_or("Process UID evidence unavailable")?;
+        let Some(ids) = uids(&status) else {
+            unknown.push(pid);
+            continue;
+        };
         if !ids.contains(&uid) {
             continue;
         }
-        if status.lines().any(|l| {
-            l.strip_prefix("State:")
-                .is_some_and(|s| s.trim_start().starts_with('Z') || s.trim_start().starts_with('X'))
-        }) {
+        if status_field(&status, "State:")
+            .is_some_and(|state| state.starts_with('Z') || state.starts_with('X'))
+        {
             continue;
         }
-        let name = status
-            .lines()
-            .find_map(|l| l.strip_prefix("Name:"))
-            .ok_or("Process name evidence unavailable")?
-            .trim();
-        let detected = if runtime_name(name) {
-            true
-        } else {
-            match fs::read(path.join("environ")) {
-                Ok(env) => runtime_environment(&env),
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(_) => {
-                    return Err(format!(
-                        "Same-user process {pid} could not be inspected; runtime state unknown."
-                    ))
-                }
-            }
+        let Some(name) = status_field(&status, "Name:") else {
+            unknown.push(pid);
+            continue;
         };
-        if detected {
+        if runtime_name(name) {
             active.push(pid);
+            continue;
+        }
+        match read_environment(&path.join("environ")) {
+            Ok(env) if runtime_environment(&env) => active.push(pid),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound && process_disappeared(&path) => {}
+            Err(e)
+                if e.kind() == ErrorKind::PermissionDenied
+                    && protected_user_session_process(proc, &path, &status, uid) =>
+            {
+                protected.push(pid);
+            }
+            Err(_) => unknown.push(pid),
         }
     }
     active.sort_unstable();
-    if active.is_empty() {
-        Ok("No matching same-user Steam/Wine/Proton process observed in this snapshot.".into())
+    unknown.sort_unstable();
+    protected.sort_unstable();
+    let evidence = if protected.is_empty() {
+        String::new()
     } else {
-        Err(format!(
-            "Steam or a compatibility runtime may be active (PIDs: {active:?}). Close it normally and rerun preflight."
-        ))
+        format!(
+            " Protected systemd user-session processes corroborated (PIDs: {protected:?}); their inaccessible environments were not inspected."
+        )
+    };
+    if !active.is_empty() || !unknown.is_empty() {
+        let mut reasons = Vec::new();
+        if !active.is_empty() {
+            reasons.push(format!(
+                "Steam or a compatibility runtime may be active (PIDs: {active:?}). Close it normally and rerun preflight."
+            ));
+        }
+        if !unknown.is_empty() {
+            reasons.push(format!(
+                "Uninspectable processes remain (PIDs: {unknown:?}); runtime state unknown."
+            ));
+        }
+        return Err(format!("{}{evidence}", reasons.join(" ")));
     }
+    Ok(format!(
+        "No matching same-user Steam/Wine/Proton process observed in this snapshot.{evidence}"
+    ))
 }
 
 fn ordinary_directory(path: &Path) -> Result<fs::Metadata, String> {
@@ -582,6 +679,95 @@ mod tests {
         assert!(runtime_snapshot_at(proc, 1000).is_err());
         fs::write(active.join("environ"), b"HOME=/tmp\0").unwrap();
         assert!(runtime_snapshot_at(proc, 1000).is_ok());
+    }
+
+    fn protected_session_fixture(proc: &Path) -> (PathBuf, PathBuf) {
+        let manager = proc.join("3187");
+        let helper = proc.join("3188");
+        fs::create_dir(&manager).unwrap();
+        fs::create_dir(&helper).unwrap();
+        fs::write(
+            manager.join("status"),
+            "Name:\tsystemd\nState:\tS\nPPid:\t1\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
+        fs::write(
+            helper.join("status"),
+            "Name:\t(sd-pam)\nState:\tS\nPPid:\t3187\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
+        for path in [&manager, &helper] {
+            fs::write(
+                path.join("cgroup"),
+                "0::/user.slice/user-1000.slice/user@1000.service/init.scope\n",
+            )
+            .unwrap();
+        }
+        fs::write(
+            manager.join("cmdline"),
+            b"/usr/lib/systemd/systemd\0--user\0",
+        )
+        .unwrap();
+        fs::write(helper.join("cmdline"), b"(sd-pam)\0").unwrap();
+        (manager, helper)
+    }
+
+    fn denied_environment(_: &Path) -> std::io::Result<Vec<u8>> {
+        Err(std::io::Error::from(ErrorKind::PermissionDenied))
+    }
+
+    #[test]
+    fn corroborates_protected_systemd_user_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proc = tmp.path();
+        let (manager, _) = protected_session_fixture(proc);
+        let passed = runtime_snapshot_with(proc, 1000, denied_environment).unwrap();
+        assert!(passed.contains("Protected systemd user-session"));
+        assert!(passed.contains("[3187, 3188]"));
+
+        // A readable environment with Steam markers is never exempted.
+        let blocked = runtime_snapshot_with(proc, 1000, |_| Ok(b"SteamAppId=42\0".to_vec()))
+            .unwrap_err();
+        assert!(blocked.contains("may be active"));
+
+        // Process name, parent and command line alone are insufficient.
+        fs::write(manager.join("cgroup"), "0::/unrelated.scope\n").unwrap();
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
+        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188])"));
+    }
+
+    #[test]
+    fn reports_active_and_unknown_processes_even_with_protected_manager() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proc = tmp.path();
+        let (manager, _) = protected_session_fixture(proc);
+        let unknown = proc.join("4000");
+        let active = proc.join("4001");
+        fs::create_dir(&unknown).unwrap();
+        fs::create_dir(&active).unwrap();
+        fs::write(
+            unknown.join("status"),
+            "Name:\tbash\nState:\tS\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
+        fs::write(
+            active.join("status"),
+            "Name:\tsteam\nState:\tS\nUid:\t1000 1000 1000 1000\n",
+        )
+        .unwrap();
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
+        assert!(blocked.contains("may be active (PIDs: [4001])"));
+        assert!(blocked.contains("Uninspectable processes remain (PIDs: [4000])"));
+        assert!(blocked.contains("Protected systemd user-session"));
+
+        // An ENOENT environment from a still-visible PID is not an exit.
+        let blocked = runtime_snapshot_at(proc, 1000).unwrap_err();
+        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188, 4000])"));
+
+        // An unexpected command line invalidates the manager and helper exception.
+        fs::write(manager.join("cmdline"), b"/tmp/systemd\0--user\0").unwrap();
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
+        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188, 4000])"));
     }
 
     #[test]
