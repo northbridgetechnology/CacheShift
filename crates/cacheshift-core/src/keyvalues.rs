@@ -1,13 +1,13 @@
 //! A bounded parser for the Valve KeyValues text subset used by Steam manifests.
 //! Keeps duplicate keys so callers can reject ambiguous identity fields.
-use std::{fs, io::Read, path::Path};
+use std::{fs, io::Read, ops::Range, path::Path};
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Value {
-    Text(String),
+    Text(String, Range<usize>),
     Object(Vec<(String, Value)>),
 }
 
@@ -34,7 +34,7 @@ impl Value {
 
     pub(crate) fn text(&self) -> Result<&str, String> {
         match self {
-            Self::Text(s) => Ok(s),
+            Self::Text(s, _) => Ok(s),
             _ => Err("expected text".into()),
         }
     }
@@ -47,19 +47,20 @@ impl Value {
 
 #[derive(Debug, PartialEq)]
 enum Token {
-    Word(String),
+    Word(String, Range<usize>),
     Open,
     Close,
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
-    let mut chars = input.trim_start_matches('\u{feff}').chars().peekable();
+    let skipped = input.len() - input.trim_start_matches('\u{feff}').len();
+    let mut chars = input.char_indices().skip_while(|(i, _)| *i < skipped).peekable();
     let mut tokens = Vec::new();
-    while let Some(c) = chars.next() {
+    while let Some((start, c)) = chars.next() {
         match c {
             c if c.is_whitespace() => {}
-            '/' if chars.peek() == Some(&'/') => {
-                for next in chars.by_ref() {
+            '/' if chars.peek().is_some_and(|(_, next)| *next == '/') => {
+                for (_, next) in chars.by_ref() {
                     if next == '\n' {
                         break;
                     }
@@ -69,16 +70,16 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             '}' => tokens.push(Token::Close),
             '"' => {
                 let mut word = String::new();
-                let mut closed = false;
-                while let Some(ch) = chars.next() {
+                let mut end = None;
+                while let Some((offset, ch)) = chars.next() {
                     match ch {
                         '"' => {
-                            closed = true;
+                            end = Some(offset + 1);
                             break;
                         }
                         '\\' => match chars.next() {
-                            Some(next @ ('"' | '\\')) => word.push(next),
-                            Some(next) => {
+                            Some((_, next @ ('"' | '\\'))) => word.push(next),
+                            Some((_, next)) => {
                                 word.push('\\');
                                 word.push(next);
                             }
@@ -87,20 +88,19 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                         _ => word.push(ch),
                     }
                 }
-                if !closed {
-                    return Err("unterminated quoted string".into());
-                }
-                tokens.push(Token::Word(word));
+                let end = end.ok_or("unterminated quoted string")?;
+                tokens.push(Token::Word(word, start..end));
             }
             _ => {
                 let mut word = String::from(c);
-                while let Some(next) = chars.peek().copied() {
+                while let Some((_, next)) = chars.peek().copied() {
                     if next.is_whitespace() || matches!(next, '{' | '}' | '"') {
                         break;
                     }
-                    word.push(chars.next().unwrap());
+                    word.push(chars.next().unwrap().1);
                 }
-                tokens.push(Token::Word(word));
+                let end = chars.peek().map_or(input.len(), |(i, _)| *i);
+                tokens.push(Token::Word(word, start..end));
             }
         }
     }
@@ -119,7 +119,7 @@ fn parse_object(
     let mut entries = Vec::new();
     loop {
         let key = match tokens.get(*index) {
-            Some(Token::Word(key)) => {
+            Some(Token::Word(key, _)) => {
                 *index += 1;
                 key.clone()
             }
@@ -134,9 +134,9 @@ fn parse_object(
             return Err("unsupported KeyValues directive or conditional".into());
         }
         let value = match tokens.get(*index) {
-            Some(Token::Word(word)) => {
+            Some(Token::Word(word, span)) => {
                 *index += 1;
-                Value::Text(word.clone())
+                Value::Text(word.clone(), span.clone())
             }
             Some(Token::Open) => {
                 *index += 1;
@@ -156,6 +156,24 @@ pub(crate) fn parse(input: &str) -> Result<Value, String> {
     let tokens = tokenize(input)?;
     let mut index = 0;
     parse_object(&tokens, &mut index, false, 0)
+}
+
+// Locate an existing uniquely scoped quoted string through the same parser used
+// for discovery. No reconstruction of the rest of the KeyValues file.
+pub(crate) fn quoted_field(input: &str, fields: &[&str]) -> Result<(String, Range<usize>), String> {
+    let root = parse(input)?;
+    let mut value = &root;
+    for field in fields {
+        value = value.required(field)?;
+    }
+    let Value::Text(text, span) = value else {
+        return Err("expected quoted text field".into());
+    };
+    let raw = &input[span.clone()];
+    if !raw.starts_with('"') || !raw.ends_with('"') {
+        return Err("unquoted text field; manual review required".into());
+    }
+    Ok((text.clone(), span.clone()))
 }
 
 pub(crate) fn read(path: &Path) -> Result<Value, String> {

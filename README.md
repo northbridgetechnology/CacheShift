@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.4 read-only per-game shader optimization recommendations preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.5 disposable launch-option edit/rollback fixtures; live operations remain read-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -70,6 +70,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Selected-process shader environment comparison | Implemented in M5.2; explicit matching PID, initial environment only |
 | Shader cache persistence observations | Implemented in M5.3; bounded metadata snapshots and read-only comparison |
 | Per-game shader optimization preview | Implemented in M5.4; preserve configured paths and show eligible new path candidates |
+| Launch-option edit and rollback | M5.5 generated disposable fixture only; exact scoped edit, backup and conflict refusal |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -280,6 +281,18 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Disposable launch-option configuration fixture (M5.5)
+
+Run as an ordinary user, with a fresh private parent on the filesystem you want to test:
+
+```sh
+PARENT=$(mktemp -d "$HOME/.local/share/cacheshift-launch-test.XXXXXXXX")
+cacheshift launch-fixture --parent "$PARENT"
+cacheshift launch-fixture --parent "$PARENT" --scenario conflict
+```
+
+The harness creates only synthetic data in a newly reserved private workspace. It verifies that bytes outside the selected quoted launch value remain unchanged, retains an exact original backup, exercises atomic exchange and restoration, and refuses an observed intervening modification. Controlled stops and the conflict case exit 2. All fixture artifacts are retained. **No actual Steam configuration, runtime or cache is accessed.** See [launch configuration fixture](docs/LAUNCH-FIXTURE.md).
 
 ### Shader-cache diagnostics (M5.1–M5.4)
 

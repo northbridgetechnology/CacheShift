@@ -4,6 +4,7 @@ mod fixture_copy;
 mod fixture_journal;
 mod keyvalues;
 mod launch;
+mod launch_fixture;
 mod library_move;
 mod planner;
 mod preflight;
@@ -26,6 +27,7 @@ pub use fixture_journal::{
     inspect_fixture_journal, FixtureIntent, FixtureStop, JournalReport, JournalStage,
     WorkspaceEvidence,
 };
+pub use launch_fixture::{run_launch_fixture, LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus};
 pub use library_move::{
     capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus,
     PrefixContinuity,

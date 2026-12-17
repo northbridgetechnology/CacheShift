@@ -194,6 +194,62 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
     Ok(settings)
 }
 
+// Fixture-only pure edit. Preserve the entire existing launch string, except
+// inserting the new assignment. Refuse more than the supported literal subset.
+pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<String, String> {
+    let settings = settings_from_options(raw)?;
+    if settings.other_assignments || settings.paths.contains_key(key) || settings.values.contains_key(key) {
+        return Err("existing or unreviewed assignment; no replacement".into());
+    }
+    let (toggle, other_path, other_toggle) = match key {
+        NVIDIA_PATH => (Some(NVIDIA_ENABLE), None, None),
+        VKD3D_PATH => (None, None, None),
+        DXVK_PATH => (Some(DXVK_ENABLE), Some(DXVK_LEGACY_PATH), Some(DXVK_LEGACY_ENABLE)),
+        DXVK_LEGACY_PATH => (Some(DXVK_LEGACY_ENABLE), Some(DXVK_PATH), Some(DXVK_ENABLE)),
+        _ => return Err("unsupported cache assignment".into()),
+    };
+    if toggle.is_some_and(|k| settings.values.get(k) == Some(&0))
+        || other_path.is_some_and(|k| settings.paths.contains_key(k))
+        || other_toggle.is_some_and(|k| settings.values.contains_key(k))
+    {
+        return Err("disabled cache or conflicting DXVK generation".into());
+    }
+    let value = path.to_str().ok_or("non-UTF-8 fixture path")?;
+    if !path.is_absolute() || path == Path::new("/") || value.len() > 4096
+        || path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        || !value.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._- ".contains(&c))
+    {
+        return Err("unsupported literal fixture path".into());
+    }
+    let assignment = format!("{key}=\"{value}\"");
+    let trimmed = raw.trim_start_matches([' ', '\t']);
+    if !trimmed.is_ascii() || trimmed.chars().any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t')) {
+        return Err("unsupported launch whitespace or characters".into());
+    }
+    let changed = if trimmed.is_empty() {
+        format!("{raw}{assignment} %command%")
+    } else {
+        if raw.matches("%command%").count() != 1 {
+            return Err("ambiguous raw placeholder".into());
+        }
+        let words = literal_words(raw)?;
+        if words.first().is_some_and(|w| w == "env") {
+            if !trimmed.starts_with("env ") && !trimmed.starts_with("env\t") {
+                return Err("unsupported env invocation".into());
+            }
+            let offset = raw.len() - trimmed.len() + 3;
+            format!("{} {assignment}{}", &raw[..offset], &raw[offset..])
+        } else {
+            format!("{assignment} {raw}")
+        }
+    };
+    let verified = settings_from_options(&changed)?;
+    if verified.paths.get(key).map(PathBuf::as_path) != Some(path) {
+        return Err("edited settings did not round-trip".into());
+    }
+    Ok(changed)
+}
+
 pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> LaunchEvidence {
     let entries = match fs::read_dir(root.join("userdata")) {
         Ok(entries) => entries,

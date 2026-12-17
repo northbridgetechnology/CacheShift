@@ -112,7 +112,7 @@ fn library_paths(root: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
                 continue;
             }
             let raw = match value {
-                Value::Text(s) => s.as_str(),
+                Value::Text(s, _) => s.as_str(),
                 Value::Object(_) => value.required("path")?.text()?,
             };
             let path = PathBuf::from(raw);

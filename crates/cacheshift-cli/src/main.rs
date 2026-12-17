@@ -1,4 +1,4 @@
-use cacheshift_core::{
+use cacheshift_core::{run_launch_fixture, LaunchFixtureScenario, LaunchFixtureStatus,
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_compare,
@@ -68,6 +68,25 @@ impl From<BackendArg> for GraphicsBackend {
             BackendArg::DxvkShader => Self::DxvkShader,
             BackendArg::DxvkLegacy => Self::DxvkLegacy,
             BackendArg::Native => Self::Native,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LaunchScenarioArg {
+    RoundTrip,
+    AfterBackup,
+    AfterApply,
+    Conflict,
+}
+
+impl From<LaunchScenarioArg> for LaunchFixtureScenario {
+    fn from(value: LaunchScenarioArg) -> Self {
+        match value {
+            LaunchScenarioArg::RoundTrip => Self::RoundTrip,
+            LaunchScenarioArg::AfterBackup => Self::AfterBackup,
+            LaunchScenarioArg::AfterApply => Self::AfterApply,
+            LaunchScenarioArg::Conflict => Self::Conflict,
         }
     }
 }
@@ -268,6 +287,13 @@ enum Command {
         reserve_gib: Option<u64>,
         #[arg(long)]
         account: Option<u64>,
+    },
+    /// Exercise a generated scoped configuration edit, backup and rollback; fixture only.
+    LaunchFixture {
+        #[arg(long)]
+        parent: PathBuf,
+        #[arg(long, value_enum, default_value = "round-trip")]
+        scenario: LaunchScenarioArg,
     },
     /// Generate, copy and verify synthetic fixtures only; never a real game.
     CopyFixture {
@@ -912,6 +938,29 @@ fn tracking_text(report: &TrackingSummary) {
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
+    if let Command::LaunchFixture { parent, scenario } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("launch-fixture does not accept --steam-root or existing configuration".into());
+        }
+        let report = run_launch_fixture(parent, (*scenario).into())?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            println!("Disposable launch configuration fixture: {:?}", report.status);
+            println!("Workspace: {}", report.workspace.display());
+            println!("Synthetic AppID: {}", report.fixture_app_id);
+            println!("Original backup verified: {}", report.backup_verified);
+            println!("Scoped edit verified: {}", report.scoped_edit_verified);
+            println!("Applied configuration verified: {}", report.applied_verified);
+            println!("Exact original bytes restored: {}", report.restored_exact_bytes);
+            println!("Conflicting edit preserved: {}", report.conflicting_edit_preserved);
+            for note in &report.notes {
+                println!("- {note}");
+            }
+        }
+        return Ok(if report.status == LaunchFixtureStatus::Restored { ExitCode::SUCCESS } else { ExitCode::from(2) });
+    }
+
     if let Command::CopyFixture {
         source_parent,
         destination_parent,
@@ -1194,6 +1243,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         | Command::TrackRebind { .. }
         | Command::MoveSnapshot { .. }
         | Command::MoveReview { .. }
+        | Command::LaunchFixture { .. }
         | Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }

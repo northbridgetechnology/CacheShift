@@ -66,3 +66,5 @@ M5.2 tests explicit synthetic process evidence: matching UID and stat start time
 M5.3 tests unique inode/metadata/byte comparison, hard-link name-count versus inode-count differences, no deltas on partial/replaced/moved/missing roots, valid bounded imported snapshots and refusal of invalid schema, symlinks, oversized files and inconsistent byte summaries. Imported paths are not traversed.
 
 M5.4 tests deterministic target naming across library moves and account/root scope, candidate previews without directory creation, collision and overlap refusal, offline destination refusal, explicit disable/fast override preservation, unrelated literal assignment review, profile/application gates, other DXVK generation conflicts and possible fast default preservation.
+
+M5.5 tests scoped quoted-value spans with BOM, CRLF, Unicode, comments and escaped arguments, duplicate/missing path refusal, unsafe/disabled/conflicting assignment refusal, descriptor file guards, completed synthetic apply/restore, two controlled boundaries, and preservation of an intervening unrelated-app edit. No live config transaction or restart authorization.
