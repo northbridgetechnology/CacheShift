@@ -396,7 +396,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             } else {
                 preflight_text(&report);
             }
-            if report.status == PreflightStatus::Blocked {
+            if matches!(
+                report.status,
+                PreflightStatus::Blocked | PreflightStatus::RuntimeUnverified
+            ) {
                 return Ok(ExitCode::from(2));
             }
         }

@@ -15,6 +15,7 @@ use std::{
 pub enum PreflightStatus {
     NotApplicable,
     Blocked,
+    RuntimeUnverified,
     ChecksPassed,
 }
 
@@ -76,6 +77,32 @@ impl PreflightReport {
             state,
             detail,
         });
+    }
+
+    // Uncertainty is not clearance: preserve a non-success overall status, but
+    // allow non-destructive metadata observation if no hard blocker is present.
+    fn record_runtime(
+        &mut self,
+        code: &'static str,
+        observation: Result<RuntimeObservation, String>,
+    ) -> bool {
+        match observation {
+            Err(detail) => self.record(code, Err(detail)),
+            Ok(observation) if !observation.active.is_empty() => {
+                self.record(code, Err(observation.detail()));
+            }
+            Ok(observation) if !observation.unknown.is_empty() => {
+                if self.status == PreflightStatus::ChecksPassed {
+                    self.status = PreflightStatus::RuntimeUnverified;
+                }
+                self.defer(code, &observation.detail());
+            }
+            Ok(observation) => self.record(code, Ok(observation.detail())),
+        }
+        matches!(
+            self.status,
+            PreflightStatus::ChecksPassed | PreflightStatus::RuntimeUnverified
+        )
     }
 
     fn defer(&mut self, code: &'static str, detail: &str) {
@@ -215,14 +242,52 @@ fn process_disappeared(path: &Path) -> bool {
     matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
 }
 
+#[derive(Debug, Default)]
+struct RuntimeObservation {
+    active: Vec<u32>,
+    unknown: Vec<u32>,
+    protected: Vec<u32>,
+}
+
+impl RuntimeObservation {
+    fn detail(&self) -> String {
+        let mut reasons = Vec::new();
+        if !self.active.is_empty() {
+            reasons.push(format!(
+                "Steam or a compatibility runtime may be active (PIDs: {:?}). Close it normally and rerun preflight.",
+                self.active
+            ));
+        }
+        if !self.unknown.is_empty() {
+            reasons.push(format!(
+                "Uninspectable processes remain (PIDs: {:?}); runtime state unverified. Independent read-only checks may continue, but this is not runtime clearance.",
+                self.unknown
+            ));
+        }
+        if self.active.is_empty() && self.unknown.is_empty() {
+            reasons.push(
+                "No matching same-user Steam/Wine/Proton process observed in this snapshot."
+                    .into(),
+            );
+        }
+        if !self.protected.is_empty() {
+            reasons.push(format!(
+                "Protected systemd user-session processes corroborated (PIDs: {:?}); their inaccessible environments were not inspected.",
+                self.protected
+            ));
+        }
+        reasons.join(" ")
+    }
+}
+
 // A conservative same-user process snapshot. Look at all visible processes so
 // an unreadable unrelated environment cannot hide an observed Steam process.
 // No signals, command lines or environment values in output.
-fn runtime_snapshot(uid: u32) -> Result<String, String> {
+fn runtime_snapshot(uid: u32) -> Result<RuntimeObservation, String> {
     runtime_snapshot_at(Path::new("/proc"), uid)
 }
 
-fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<String, String> {
+fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<RuntimeObservation, String> {
     runtime_snapshot_with(proc, uid, |path| fs::read(path))
 }
 
@@ -230,7 +295,7 @@ fn runtime_snapshot_with(
     proc: &Path,
     uid: u32,
     read_environment: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
-) -> Result<String, String> {
+) -> Result<RuntimeObservation, String> {
     let mut active = Vec::new();
     let mut unknown = Vec::new();
     let mut protected = Vec::new();
@@ -285,30 +350,11 @@ fn runtime_snapshot_with(
     active.sort_unstable();
     unknown.sort_unstable();
     protected.sort_unstable();
-    let evidence = if protected.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " Protected systemd user-session processes corroborated (PIDs: {protected:?}); their inaccessible environments were not inspected."
-        )
-    };
-    if !active.is_empty() || !unknown.is_empty() {
-        let mut reasons = Vec::new();
-        if !active.is_empty() {
-            reasons.push(format!(
-                "Steam or a compatibility runtime may be active (PIDs: {active:?}). Close it normally and rerun preflight."
-            ));
-        }
-        if !unknown.is_empty() {
-            reasons.push(format!(
-                "Uninspectable processes remain (PIDs: {unknown:?}); runtime state unknown."
-            ));
-        }
-        return Err(format!("{}{evidence}", reasons.join(" ")));
-    }
-    Ok(format!(
-        "No matching same-user Steam/Wine/Proton process observed in this snapshot.{evidence}"
-    ))
+    Ok(RuntimeObservation {
+        active,
+        unknown,
+        protected,
+    })
 }
 
 fn ordinary_directory(path: &Path) -> Result<fs::Metadata, String> {
@@ -464,7 +510,7 @@ pub fn preflight(
         .iter()
         .find(|step| step.component == "Proton prefix");
     let mut report = PreflightReport {
-        schema_version: 1,
+        schema_version: 2,
         app_id: game.app_id,
         name: game.name.clone(),
         library: game.library.clone(),
@@ -592,9 +638,7 @@ pub fn preflight(
             "Destination mount changed, is unsupported/read-only, unconfirmed or offline.",
         ),
     );
-    report.record("runtime", runtime_snapshot(uid));
-
-    if report.status == PreflightStatus::ChecksPassed {
+    if report.record_runtime("runtime", runtime_snapshot(uid)) {
         match inspect_tree(&source, uid) {
             Ok(tree) => {
                 report.record("source_tree", Ok("Owner-readable ordinary files/directories and literal symlinks observed; no external regular-file hard links detected.".into()));
@@ -635,11 +679,11 @@ pub fn preflight(
             "Source, parent and destination ancestor identities still match; proposed paths remain absent.",
             "A relevant directory identity, ancestor or path collision changed during inspection.",
         ));
-        report.record("runtime_recheck", runtime_snapshot(uid));
+        report.record_runtime("runtime_recheck", runtime_snapshot(uid));
     } else {
         report.defer(
             "source_tree",
-            "Skipped recursive source inspection because earlier checks blocked relocation.",
+            "Skipped recursive source inspection because a filesystem/identity check failed, the process snapshot failed, or a gaming runtime was observed.",
         );
         report.defer("capacity", "Fresh tree-based estimate deferred.");
     }
@@ -674,16 +718,18 @@ mod tests {
             "Name:\tsteam\nState:\tS\nUid:\t1000 1000 1000 1000\n",
         )
         .unwrap();
-        assert!(runtime_snapshot_at(proc, 1000).unwrap_err().contains("123"));
+        assert_eq!(runtime_snapshot_at(proc, 1000).unwrap().active, vec![123]);
         fs::write(
             active.join("status"),
             "Name:\tbash\nState:\tS\nUid:\t1000 1000 1000 1000\n",
         )
         .unwrap();
         fs::write(active.join("environ"), b"SteamAppId=42\0").unwrap();
-        assert!(runtime_snapshot_at(proc, 1000).is_err());
+        assert_eq!(runtime_snapshot_at(proc, 1000).unwrap().active, vec![123]);
         fs::write(active.join("environ"), b"HOME=/tmp\0").unwrap();
-        assert!(runtime_snapshot_at(proc, 1000).is_ok());
+        let clear = runtime_snapshot_at(proc, 1000).unwrap();
+        assert!(clear.active.is_empty());
+        assert!(clear.unknown.is_empty());
     }
 
     fn protected_session_fixture(proc: &Path) -> (PathBuf, PathBuf) {
@@ -727,18 +773,20 @@ mod tests {
         let proc = tmp.path();
         let (manager, _) = protected_session_fixture(proc);
         let passed = runtime_snapshot_with(proc, 1000, denied_environment).unwrap();
-        assert!(passed.contains("Protected systemd user-session"));
-        assert!(passed.contains("[3187, 3188]"));
+        assert_eq!(passed.protected, vec![3187, 3188]);
+        assert!(passed.active.is_empty());
+        assert!(passed.unknown.is_empty());
 
         // A readable environment with Steam markers is never exempted.
         let blocked =
-            runtime_snapshot_with(proc, 1000, |_| Ok(b"SteamAppId=42\0".to_vec())).unwrap_err();
-        assert!(blocked.contains("may be active"));
+            runtime_snapshot_with(proc, 1000, |_| Ok(b"SteamAppId=42\0".to_vec())).unwrap();
+        assert_eq!(blocked.active, vec![3187, 3188]);
 
         // Process name, parent and command line alone are insufficient.
         fs::write(manager.join("cgroup"), "0::/unrelated.scope\n").unwrap();
-        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
-        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188])"));
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap();
+        assert_eq!(blocked.unknown, vec![3187, 3188]);
+        assert!(blocked.protected.is_empty());
     }
 
     #[test]
@@ -760,19 +808,93 @@ mod tests {
             "Name:\tsteam\nState:\tS\nUid:\t1000 1000 1000 1000\n",
         )
         .unwrap();
-        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
-        assert!(blocked.contains("may be active (PIDs: [4001])"));
-        assert!(blocked.contains("Uninspectable processes remain (PIDs: [4000])"));
-        assert!(blocked.contains("Protected systemd user-session"));
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap();
+        assert_eq!(blocked.active, vec![4001]);
+        assert_eq!(blocked.unknown, vec![4000]);
+        assert_eq!(blocked.protected, vec![3187, 3188]);
 
         // An ENOENT environment from a still-visible PID is not an exit.
-        let blocked = runtime_snapshot_at(proc, 1000).unwrap_err();
-        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188, 4000])"));
+        let blocked = runtime_snapshot_at(proc, 1000).unwrap();
+        assert_eq!(blocked.unknown, vec![3187, 3188, 4000]);
 
         // An unexpected command line invalidates the manager and helper exception.
         fs::write(manager.join("cmdline"), b"/tmp/systemd\0--user\0").unwrap();
-        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap_err();
-        assert!(blocked.contains("Uninspectable processes remain (PIDs: [3187, 3188, 4000])"));
+        let blocked = runtime_snapshot_with(proc, 1000, denied_environment).unwrap();
+        assert_eq!(blocked.unknown, vec![3187, 3188, 4000]);
+    }
+
+    fn candidate_report() -> PreflightReport {
+        PreflightReport {
+            schema_version: 2,
+            app_id: 999900001,
+            name: "fixture".into(),
+            library: PathBuf::from("/fixture"),
+            status: PreflightStatus::ChecksPassed,
+            preview_only: true,
+            write_authorized: false,
+            plan_decision: "relocation_preview".into(),
+            source: None,
+            target: None,
+            source_mount: None,
+            target_mount: None,
+            available_bytes: None,
+            estimated_copy_bytes: None,
+            reserve_bytes: 0,
+            tree: None,
+            checks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn allows_read_only_metadata_checks_without_runtime_clearance() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("save"), "fixture").unwrap();
+        let uid = fs::metadata(tmp.path()).unwrap().uid();
+        let mut report = candidate_report();
+        let uncertain = RuntimeObservation {
+            unknown: vec![3326, 3490, 3721],
+            ..Default::default()
+        };
+        // The real preflight uses this return value to gate tree observation.
+        assert!(report.record_runtime("runtime", Ok(uncertain)));
+        assert_eq!(report.status, PreflightStatus::RuntimeUnverified);
+        assert_eq!(report.checks[0].state, CheckState::Deferred);
+        let tree = inspect_tree(tmp.path(), uid).unwrap();
+        assert_eq!(tree.regular_files, 1);
+        report.tree = Some(tree);
+        report.record("capacity", Ok("observed".into()));
+        // Even if the second snapshot is clear, the first uncertainty remains.
+        assert!(report.record_runtime("runtime_recheck", Ok(RuntimeObservation::default())));
+        assert_eq!(report.status, PreflightStatus::RuntimeUnverified);
+        assert!(report.preview_only);
+        assert!(!report.write_authorized);
+        assert_eq!(fs::read_to_string(tmp.path().join("save")).unwrap(), "fixture");
+    }
+
+    #[test]
+    fn hard_blockers_never_allow_tree_inspection_or_are_cleared_by_runtime_review() {
+        let mut report = candidate_report();
+        report.record("source_mount", Err("changed".into()));
+        let uncertain = RuntimeObservation {
+            unknown: vec![42],
+            ..Default::default()
+        };
+        assert!(!report.record_runtime("runtime", Ok(uncertain)));
+        assert_eq!(report.status, PreflightStatus::Blocked);
+
+        let mut active = candidate_report();
+        let observed = RuntimeObservation {
+            active: vec![43],
+            unknown: vec![42],
+            ..Default::default()
+        };
+        assert!(!active.record_runtime("runtime", Ok(observed)));
+        assert_eq!(active.status, PreflightStatus::Blocked);
+        assert!(!active.write_authorized);
+
+        let mut unavailable = candidate_report();
+        assert!(!unavailable.record_runtime("runtime", Err("proc unavailable".into())));
+        assert_eq!(unavailable.status, PreflightStatus::Blocked);
     }
 
     #[test]
