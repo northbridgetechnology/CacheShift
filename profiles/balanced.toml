@@ -1,0 +1,20 @@
+# Declarative profile design example; "auto" means supported and confirmed, not forced.
+schema_version = 1
+name = "Balanced"
+[storage]
+destination = "auto"
+minimum_free_gib = 50
+[compatdata]
+relocate = true
+[shader_cache]
+nvidia = "auto"
+vkd3d = "auto"
+mesa = "off"
+dxvk = "off"
+steam = "off"
+[nvidia]
+maximum_cache_gib = 20
+[safety]
+require_steam_stopped = true
+preserve_original = true
+verify_integrity = true

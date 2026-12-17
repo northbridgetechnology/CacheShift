@@ -1,0 +1,20 @@
+# Advanced mode still requires explicit selection and supported operations.
+schema_version = 1
+name = "Advanced"
+[storage]
+destination = "manual"
+minimum_free_gib = 50
+[compatdata]
+relocate = true
+[shader_cache]
+nvidia = "ask"
+vkd3d = "ask"
+mesa = "off"
+dxvk = "off"
+steam = "off"
+[nvidia]
+maximum_cache_gib = 20
+[safety]
+require_steam_stopped = true
+preserve_original = true
+verify_integrity = true

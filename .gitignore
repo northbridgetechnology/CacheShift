@@ -1,0 +1,9 @@
+/target/
+/.idea/
+/.vscode/
+*.swp
+*.db
+*.db-wal
+*.db-shm
+.env
+*.log

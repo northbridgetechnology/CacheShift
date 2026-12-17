@@ -1,0 +1,21 @@
+"libraryfolders"
+{
+    "0"
+    {
+        "path" "/home/example/.local/share/Steam"
+        "apps" { }
+    }
+    "1"
+    {
+        "path" "/mnt/test-hdd/SteamLibrary"
+        "apps"
+        {
+            "2694490" "154000000000"
+        }
+    }
+    "2"
+    {
+        "path" "/mnt/offline/SteamLibrary"
+        "apps" { }
+    }
+}

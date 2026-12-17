@@ -1,0 +1,9 @@
+[package]
+name = "cacheshift-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cacheshift-core = { path = "../cacheshift-core" }

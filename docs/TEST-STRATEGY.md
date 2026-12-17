@@ -1,0 +1,59 @@
+# Test strategy and release gates
+
+## Fixture and unit tests
+
+- Valve KeyValues: quoted spaces, escaped quotes/backslashes, nested keys, duplicate/unknown keys, comments, malformed and truncated files. Parse/serialize without silently changing unrelated fields.
+- Library inventory: native root, multiple active/removable libraries, missing mount, stale directory at old mountpoint, manually registered path, duplicate app IDs, permission failure, unsupported FS.
+- Game identity: scope across installations/libraries/account, unknown ID, multiple matches, moved library.
+- Planner: deterministic operations, no writes, policy defaults, explicit opt-in, insufficient capacity, cache limit aggregation, unsupported API/tool, existing valid or unexpected symlink.
+- Launch options: empty, already-managed, preexisting wrappers, quoted arguments, conflicts, invalid grammar, manual changes, multiple Steam accounts, unsupported syntax. Verify original value preserved.
+- Prefix copy: nested files, spaces, non-ASCII, hardlinks, relative/absolute/dangling symlinks, permissions, timestamps and supported xattrs/ACLs. Verify no escaping the source tree; reject unsupported special files.
+- Root/host-path rejection, path aliasing and containment, malformed profile, unsafe destination overlap.
+- Runtime validation: environment inputs allowlisted; no missing-directory-as-bug inference; cache growth does not imply hit rate.
+
+## Integration and fault injection
+
+Use disposable trees and test mounts only; never a live Steam directory in CI. Mock process, mount and capacity adapters, supplement with real test filesystem in a controlled Linux VM.
+
+| Test | Expected result |
+|---|---|
+| Dry run | No filesystem writes, no Steam shutdown, no config changes; compare snapshots. |
+| Repeated apply | No duplicate options, links or backups; second apply is verified no-op. |
+| Interrupted copy | Source unchanged; staging retained or safely cleaned by explicit recovery. |
+| Interrupted after publishing target | Original untouched; both locations identified. |
+| Interrupted after source rename | Journal locates backup; safe restoration or completion, no blind deletion. |
+| Interrupted after linking | Validate resolved mount and other operations before recovery. |
+| Steam starts mid-operation | Detect/recheck, stop further work, preserve valid data. Document residual process-race limitations. |
+| Removable drive disconnects | Refuse writes to replacement/unmounted paths. |
+| Capacity changes | Abort without clobbering source; preserve staging/recovery evidence. |
+| Unexpected user symlink/config edit | Conflict; no overwrite. |
+| Integrity failure | Refuse link switch; report mismatch. |
+| Rollback after newer saves | Return current prefix, retain historical snapshot and NVMe copy; compare new save bytes. |
+| Changed launch options after migration | Refuse blind overwrite; scoped conflict resolution. |
+| Missing provenance for adoption | No historical rollback falsely offered. |
+| Batch mixed success | Per-game transaction states; no cross-game damage. |
+| Reboot / crash mid-operation | Inspect journal and actual paths; recovery does not assume last recorded step completed. |
+
+## Manual compatibility and UI test
+
+- Arch/CachyOS, native Steam and a disposable Proton game prefix; ext4 -> Btrfs and Btrfs -> ext4 test cases, including insufficient space.
+- Confirm effective runtime path and environment; launch normally, exit, relaunch same session, reboot and retest; record cache bytes, timestamps and inode identity; compare repeated same-area load timings without claiming causation.
+- Observe HDD read latency/utilization and memory pressure separately; compare against baseline.
+- Verify GUI keyboard access, system/light/dark themes, progress, cancellation at safe points, confirmation, stale plans and recovery screens.
+- Validate actual PoE2 configuration read-only; only test adoption with user's explicit consent. Do not assume previously copied cache is usable.
+- Package installation/uninstallation must not remove managed prefixes, backups or caches without explicit request.
+
+## Release checklist
+
+- [ ] Rust workspace formatting, Clippy and unit tests pass.
+- [ ] Integration and failure injection pass on supported filesystems.
+- [ ] Current Steam/Proton/cache variable behavior verified against upstream.
+- [ ] Read-only inventory confirmed on two real systems if possible.
+- [ ] Disposable real prefix migration and current-state rollback verified.
+- [ ] Steam process and mount race checks tested/documented.
+- [ ] Account-scoped config preservation and conflict detection tested.
+- [ ] GUI and CLI execute same core plans.
+- [ ] Backup cleanup explicit; preserve new saves during rollback.
+- [ ] No daemon/telemetry; optional internet behavior off by default.
+- [ ] README/support matrix, security reporting and troubleshooting current.
+- [ ] Repository and package names checked; publishing approved by owner.

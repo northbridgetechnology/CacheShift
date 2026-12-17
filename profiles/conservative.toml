@@ -1,0 +1,18 @@
+# Declarative profile design example; not executable yet.
+schema_version = 1
+name = "Conservative"
+[storage]
+destination = "auto"
+minimum_free_gib = 50
+[compatdata]
+relocate = true
+[shader_cache]
+nvidia = "off"
+vkd3d = "off"
+mesa = "off"
+dxvk = "off"
+steam = "off"
+[safety]
+require_steam_stopped = true
+preserve_original = true
+verify_integrity = true

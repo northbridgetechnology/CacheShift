@@ -1,0 +1,16 @@
+[package]
+name = "cacheshift-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "cacheshift"
+path = "src/main.rs"
+
+[dependencies]
+cacheshift-core = { path = "../cacheshift-core" }
+clap = { version = "4", features = ["derive"] }
+serde = "1"
+serde_json = "1"
