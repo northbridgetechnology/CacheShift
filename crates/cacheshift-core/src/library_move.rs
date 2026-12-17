@@ -135,6 +135,9 @@ enum Manifest {
 #[serde(deny_unknown_fields)]
 struct LibraryView {
     path: PathBuf,
+    // Legacy records lack explicit offline evidence and default to unverified.
+    #[serde(default)]
+    observed_offline: bool,
     directory: Option<Location>,
     manifest: Manifest,
     install: Option<Location>,
@@ -193,6 +196,7 @@ pub struct MoveReview {
     pub previous_library_prefix_state: Option<String>,
     pub current_prefix_fast: Option<bool>,
     pub unresolved_libraries: Vec<PathBuf>,
+    pub acknowledgeable_offline_libraries: Vec<PathBuf>,
     pub detail: Vec<String>,
     pub before: MoveBaseline,
     pub current: MoveBaseline,
@@ -222,6 +226,8 @@ fn valid_baseline(baseline: &MoveBaseline) -> Result<&LibraryView, String> {
         || baseline.libraries.len() > 512
         || baseline.libraries.iter().any(|l| {
             !l.path.is_absolute()
+                || (l.observed_offline && (l.directory.is_some() || l.manifest != Manifest::Unverified
+                    || l.install.is_some() || l.old_folder.is_some() || l.prefix.is_some() || l.shader_cache.is_some()))
                 || l.directory
                     .as_ref()
                     .is_some_and(|d| d.path != l.path || !ordinary(d))
@@ -298,6 +304,7 @@ fn observe(
     for lib in &inventory.libraries {
         let mut view = LibraryView {
             path: lib.path.clone(),
+            observed_offline: lib.availability == LibraryAvailability::Offline,
             directory: None,
             manifest: Manifest::Unverified,
             install: None,
@@ -361,12 +368,24 @@ impl MoveBaseline {
     pub(crate) fn library(&self) -> Result<&Path, String> {
         Ok(&valid_baseline(self)?.path)
     }
-    pub(crate) fn fully_observed(&self) -> bool {
+    // Only positively observed offline registrations may be omitted from a
+    // metadata-only binding append; unknown aliases/permissions remain blockers.
+    pub(crate) fn observed_except(&self, acknowledged: &[PathBuf]) -> bool {
+        let selected: BTreeSet<_> = acknowledged.iter().collect();
+        let offline: BTreeSet<_> = self.libraries.iter()
+            .filter(|l| l.observed_offline && l.directory.is_none())
+            .map(|l| &l.path).collect();
         self.warnings.is_empty()
-            && self
-                .libraries
-                .iter()
-                .all(|l| l.directory.is_some() && l.manifest != Manifest::Unverified)
+            && selected.len() == acknowledged.len()
+            && selected == offline
+            && self.libraries.iter().all(|l| {
+                (l.directory.is_some() && l.manifest != Manifest::Unverified)
+                || (l.observed_offline && l.directory.is_none() && selected.contains(&l.path))
+            })
+    }
+    fn offline_paths(&self) -> BTreeSet<PathBuf> {
+        self.libraries.iter().filter(|l| l.observed_offline && l.directory.is_none())
+            .map(|l| l.path.clone()).collect()
     }
 }
 
@@ -449,6 +468,8 @@ pub(crate) fn compare_baselines(
         .filter(|l| l.directory.is_none())
         .map(|l| l.path.clone())
         .collect();
+    let acknowledgeable_offline_libraries = before.offline_paths()
+        .intersection(&current.offline_paths()).cloned().collect();
     let online_uncertain = current
         .libraries
         .iter()
@@ -534,6 +555,7 @@ pub(crate) fn compare_baselines(
             .and_then(|p| p.identity.as_ref())
             .and_then(|i| i.rotational.map(|r| !r)),
         unresolved_libraries,
+        acknowledgeable_offline_libraries,
         detail,
         before,
         current,

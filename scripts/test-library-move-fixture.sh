@@ -40,11 +40,12 @@ NEW="$SSD/fixture-library"
 TARGET="$SSD/managed-prefix"
 BASELINE="$SSD/move-baseline.json"
 STATE="$SSD/tracking-state"
+OFFLINE="$SSD/fixture-offline-library"
 APP=999900002
 GAME="CacheShift Move Fixture"
 mkdir -p -- "$ROOT/steamapps" "$OLD/steamapps/common/$GAME" \
     "$OLD/steamapps/compatdata" "$NEW/steamapps/common" "$NEW/steamapps/compatdata" "$TARGET/pfx"
-printf '"libraryfolders" { "0" { "path" "%s" } }\n' "$OLD" > "$ROOT/steamapps/libraryfolders.vdf"
+printf '"libraryfolders" { "0" { "path" "%s" } "2" { "path" "%s" } }\n' "$OLD" "$OFFLINE" > "$ROOT/steamapps/libraryfolders.vdf"
 printf '"AppState" { "appid" "%s" "name" "%s" "installdir" "%s" }\n' "$APP" "$GAME" "$GAME" > "$OLD/steamapps/appmanifest_$APP.acf"
 printf 'Synthetic save\n' > "$TARGET/pfx/save.txt"
 ln -s -- "$TARGET" "$OLD/steamapps/compatdata/$APP"
@@ -79,7 +80,7 @@ ORIGIN_HASH=$(sha256sum -- "$ORIGIN")
 
 
 # Simulate adding a new registered library and moving only synthetic entries.
-printf '"libraryfolders" { "0" { "path" "%s" } "1" { "path" "%s" } }\n' "$OLD" "$NEW" > "$ROOT/steamapps/libraryfolders.vdf"
+printf '"libraryfolders" { "0" { "path" "%s" } "1" { "path" "%s" } "2" { "path" "%s" } }\n' "$OLD" "$NEW" "$OFFLINE" > "$ROOT/steamapps/libraryfolders.vdf"
 mv -- "$OLD/steamapps/common/$GAME" "$NEW/steamapps/common/$GAME"
 mv -- "$OLD/steamapps/appmanifest_$APP.acf" "$NEW/steamapps/appmanifest_$APP.acf"
 mv -- "$OLD/steamapps/compatdata/$APP" "$NEW/steamapps/compatdata/$APP"
@@ -91,10 +92,16 @@ if cli track-review "$ID" --state-dir "$STATE"; then
 else
     [[ $? == 2 ]]
 fi
-BOUND=$(cli track-rebind "$ID" --state-dir "$STATE" --expect-revision 0 --expect-library "$NEW" --confirm)
+# No blind exception: the exact persistent offline registration must be acknowledged.
+if cli track-rebind "$ID" --state-dir "$STATE" --expect-revision 0 --expect-library "$NEW" --confirm; then
+    echo "Offline tracking rebind without acknowledgement unexpectedly accepted" >&2
+    exit 1
+fi
+BOUND=$(cli track-rebind "$ID" --state-dir "$STATE" --expect-revision 0 --expect-library "$NEW" --ack-offline-library "$OFFLINE" --confirm)
 printf '\n%s\n' "$BOUND"
 grep -Fxq -- "Tracking ID: $ID" <<< "$BOUND"
 grep -Fxq -- "Tracking revision: 1" <<< "$BOUND"
+grep -Fxq -- "Acknowledged offline library: $OFFLINE" <<< "$BOUND"
 grep -Fxq -- "Original library: $OLD" <<< "$BOUND"
 grep -Fxq -- "Recorded library: $NEW" <<< "$BOUND"
 [[ "$(sha256sum -- "$ORIGIN")" == "$ORIGIN_HASH" ]]
@@ -115,4 +122,5 @@ fi
 [[ "$(sha256sum -- "$ORIGIN")" == "$ORIGIN_HASH" ]]
 echo "All four synthetic library-move observations matched expectations."
 echo "Stable tracking identity, original record and reviewed binding preserved."
+echo "Unacknowledged offline rebind refused; exact acknowledged offline path recorded."
 echo "Fixture workspaces retained. No real Steam library or game was modified."

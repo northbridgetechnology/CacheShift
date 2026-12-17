@@ -2,7 +2,7 @@ use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, track_add, track_list,
-    track_rebind, track_review, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport,
+    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport,
     JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile,
     ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
     RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
@@ -157,6 +157,9 @@ enum Command {
         expect_revision: u32,
         #[arg(long)]
         expect_library: PathBuf,
+        /// Acknowledge an unrelated registered library observed offline in both snapshots; repeat for each.
+        #[arg(long = "ack-offline-library")]
+        acknowledged_offline: Vec<PathBuf>,
         #[arg(long)]
         confirm: bool,
     },
@@ -636,6 +639,12 @@ fn move_review_text(review: &MoveReview) {
             .as_deref()
             .unwrap_or("unverified")
     );
+    for path in &review.unresolved_libraries {
+        println!("Unresolved library: {}", path.display());
+    }
+    for path in &review.acknowledgeable_offline_libraries {
+        println!("Observed offline in both snapshots: {}", path.display());
+    }
     for item in &review.detail {
         println!(" - {item}");
     }
@@ -649,6 +658,9 @@ fn tracking_text(report: &TrackingSummary) {
     println!("Original library: {}", report.original_library.display());
     println!("Recorded library: {}", report.current_library.display());
     println!("Tracking revision: {}", report.revision);
+    for path in &report.acknowledged_offline_libraries {
+        println!("Acknowledged offline library: {}", path.display());
+    }
     println!("Observation tracking only; no adoption, live migration or Steam writes.");
 }
 
@@ -893,6 +905,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         state_dir,
         expect_revision,
         expect_library,
+        acknowledged_offline,
         confirm,
     } = &cli.command
     {
@@ -902,12 +915,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     .into(),
             );
         }
-        let report = track_rebind(
+        let report = track_rebind_with_offline_ack(
             state_dir,
             tracking_id,
             *expect_revision,
             expect_library,
             cli.steam_root.as_deref(),
+            acknowledged_offline,
         )?;
         if matches!(cli.format, Format::Json) {
             json(&report)?;

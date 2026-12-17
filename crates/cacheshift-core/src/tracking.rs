@@ -150,6 +150,8 @@ struct Record {
     tracking_id: String,
     revision: u32,
     event: Event,
+    #[serde(default)]
+    acknowledged_offline_libraries: Vec<PathBuf>,
     baseline: MoveBaseline,
 }
 
@@ -162,6 +164,7 @@ pub struct TrackingSummary {
     pub original_library: PathBuf,
     pub current_library: PathBuf,
     pub revision: u32,
+    pub acknowledged_offline_libraries: Vec<PathBuf>,
     pub observation_only: bool,
     pub managed_data_adopted: bool,
     pub live_migration_enabled: bool,
@@ -177,11 +180,11 @@ fn name(revision: u32) -> String {
     format!("binding-{revision:08}.json")
 }
 
-fn admissible(review: &MoveReview) -> bool {
+fn admissible(review: &MoveReview, acknowledged: &[PathBuf]) -> bool {
     review.status == MoveStatus::MoveCandidate
         && review.prefix_continuity == PrefixContinuity::SameObservedDirectory
-        && review.before.fully_observed()
-        && review.current.fully_observed()
+        && review.before.observed_except(acknowledged)
+        && review.current.observed_except(acknowledged)
         && review.current.library().is_ok()
 }
 
@@ -196,7 +199,7 @@ fn validate_chain(records: &[Record], id: &str) -> Result<(), String> {
         }
         record.baseline.library()?;
         if index == 0 {
-            if record.event != Event::TrackCreated {
+            if record.event != Event::TrackCreated || !record.acknowledged_offline_libraries.is_empty() {
                 return Err("Tracking history must begin with creation".into());
             }
         } else {
@@ -205,7 +208,7 @@ fn validate_chain(records: &[Record], id: &str) -> Result<(), String> {
                 || !admissible(&compare_baselines(
                     previous.baseline.clone(),
                     record.baseline.clone(),
-                )?)
+                )?, &record.acknowledged_offline_libraries)
             {
                 return Err("Invalid observed library-binding transition".into());
             }
@@ -250,6 +253,7 @@ fn summary(records: &[Record]) -> Result<TrackingSummary, String> {
         original_library: first.baseline.library()?.to_owned(),
         current_library: last.baseline.library()?.to_owned(),
         revision: last.revision,
+        acknowledged_offline_libraries: last.acknowledged_offline_libraries.clone(),
         observation_only: true,
         managed_data_adopted: false,
         live_migration_enabled: false,
@@ -299,6 +303,7 @@ fn create(state: &StateRoot, baseline: MoveBaseline) -> Result<TrackingSummary, 
         tracking_id: format!("{PREFIX}AAAAAAAAAAAAAAAA"),
         revision: 0,
         event: Event::TrackCreated,
+        acknowledged_offline_libraries: Vec::new(),
         baseline,
     };
     if serde_json::to_vec_pretty(&record)
@@ -351,12 +356,13 @@ fn review(state: &StateRoot, id: &str, root: Option<&Path>) -> Result<TrackingRe
     })
 }
 
-fn record_rebind(
+fn record_rebind_with_ack(
     state: &StateRoot,
     id: &str,
     expected_revision: u32,
     expected_library: &Path,
     root: Option<&Path>,
+    acknowledged: &[PathBuf],
 ) -> Result<TrackingSummary, String> {
     let records = read_chain(state, id)?;
     let last = records.last().ok_or("Tracking history empty")?;
@@ -367,8 +373,8 @@ fn record_rebind(
         return Err("Expected current library must be an absolute path".into());
     }
     let report = review_baseline(root, last.baseline.clone())?;
-    if !admissible(&report) || report.current_library.as_deref() != Some(expected_library) {
-        return Err("Binding review refused: require a unique fully observed move and same resolved prefix, with exact expected library".into());
+    if !admissible(&report, acknowledged) || report.current_library.as_deref() != Some(expected_library) {
+        return Err("Binding review refused: require a unique observed move, same resolved prefix, exact expected library, and exact explicit acknowledgement of any library observed offline in both snapshots".into());
     }
     let (directory, meta) = state.child(id)?;
     if read_chain(state, id)? != records {
@@ -377,7 +383,7 @@ fn record_rebind(
     // Repeat discovery immediately before appending. This is observation only,
     // not runtime exclusion, proof of data integrity or permission to alter Steam.
     let fresh = review_baseline(root, last.baseline.clone())?;
-    if fresh.current != report.current || !admissible(&fresh) {
+    if fresh.current != report.current || !admissible(&fresh, acknowledged) {
         return Err("Library move evidence changed; review again".into());
     }
     let revision = expected_revision + 1;
@@ -386,6 +392,7 @@ fn record_rebind(
         tracking_id: id.into(),
         revision,
         event: Event::BindingReviewed,
+        acknowledged_offline_libraries: { let mut paths = acknowledged.to_vec(); paths.sort(); paths },
         baseline: fresh.current,
     };
     state.check_child(&directory, &meta)?;
@@ -428,8 +435,26 @@ pub fn track_rebind(
     expected_library: &Path,
     root: Option<&Path>,
 ) -> Result<TrackingSummary, String> {
+    track_rebind_with_offline_ack(state_dir, id, expected_revision, expected_library, root, &[])
+}
+
+/// Append only an observation after explicit acknowledgement of unrelated,
+/// registered libraries observed offline both before and after the move.
+pub fn track_rebind_with_offline_ack(
+    state_dir: &Path,
+    id: &str,
+    expected_revision: u32,
+    expected_library: &Path,
+    root: Option<&Path>,
+    acknowledged: &[PathBuf],
+) -> Result<TrackingSummary, String> {
     let state = StateRoot::open(state_dir, preflight::current_uid()?, true, true)?;
-    record_rebind(&state, id, expected_revision, expected_library, root)
+    record_rebind_with_ack(&state, id, expected_revision, expected_library, root, acknowledged)
+}
+
+#[cfg(test)]
+fn record_rebind(state: &StateRoot, id: &str, expected_revision: u32, expected_library: &Path, root: Option<&Path>) -> Result<TrackingSummary, String> {
+    record_rebind_with_ack(state, id, expected_revision, expected_library, root, &[])
 }
 
 #[cfg(test)]
@@ -578,6 +603,57 @@ mod tests {
         let observed = review(&state, &created.tracking_id, Some(&f.root)).unwrap();
         assert_eq!(observed.review.status, MoveStatus::MoveCandidate);
         assert!(!observed.review.unresolved_libraries.is_empty());
+        assert!(record_rebind(&state, &created.tracking_id, 0, &f.new, Some(&f.root)).is_err());
+        assert!(record_rebind_with_ack(&state, &created.tracking_id, 0, &f.new, Some(&f.root), &[offline]).is_err());
+    }
+
+    #[test]
+    fn explicit_exact_acknowledgement_of_stably_offline_libraries_allows_only_observation() {
+        let f = Fixture::new();
+        let state = f.state(true);
+        let a = f._temp.path().join("offline-a");
+        let b = f._temp.path().join("offline-b");
+        fs::write(f.root.join("steamapps/libraryfolders.vdf"), format!(r#""libraryfolders" {{ "0" {{ "path" "{}" }} "1" {{ "path" "{}" }} "2" {{ "path" "{}" }} "3" {{ "path" "{}" }} }}"#, f.old.display(), f.new.display(), a.display(), b.display())).unwrap();
+        let created = f.add(&state);
+        let id = &created.tracking_id;
+        let original = f.state_path.join(id).join(name(0));
+        let before = fs::read(&original).unwrap();
+        f.moved(true);
+        let observed = review(&state, id, Some(&f.root)).unwrap();
+        assert_eq!(observed.review.acknowledgeable_offline_libraries, vec![a.clone(), b.clone()]);
+        for wrong in [vec![], vec![a.clone()], vec![a.clone(), a.clone()], vec![a.clone(), f.old.clone()], vec![a.clone(), b.clone(), f.new.clone()]] {
+            assert!(record_rebind_with_ack(&state, id, 0, &f.new, Some(&f.root), &wrong).is_err());
+        }
+        let rebound = record_rebind_with_ack(&state, id, 0, &f.new, Some(&f.root), &[b.clone(), a.clone()]).unwrap();
+        assert_eq!(rebound.tracking_id, *id);
+        assert_eq!(rebound.revision, 1);
+        assert_eq!(rebound.acknowledged_offline_libraries, vec![a, b]);
+        assert_eq!(fs::read(original).unwrap(), before);
+        assert_eq!(fs::read_link(prefix(&f.new)).unwrap(), f.target);
+        assert_eq!(list(&state).unwrap()[0].revision, 1);
+        assert!(!rebound.managed_data_adopted && !rebound.live_migration_enabled);
+    }
+
+    #[test]
+    fn formerly_offline_library_that_returns_or_legacy_unknown_evidence_cannot_be_acknowledged() {
+        let f = Fixture::new();
+        let state = f.state(true);
+        let offline = f._temp.path().join("offline");
+        fs::write(f.root.join("steamapps/libraryfolders.vdf"), format!(r#""libraryfolders" {{ "0" {{ "path" "{}" }} "1" {{ "path" "{}" }} "2" {{ "path" "{}" }} }}"#, f.old.display(), f.new.display(), offline.display())).unwrap();
+        let before = capture_move_baseline(Some(&f.root), APP).unwrap();
+        // M4.2 snapshots contained no positive offline marker; do not infer one.
+        let mut legacy = serde_json::to_value(&before).unwrap();
+        for lib in legacy["libraries"].as_array_mut().unwrap() {
+            lib.as_object_mut().unwrap().remove("observed_offline");
+        }
+        let legacy: MoveBaseline = serde_json::from_value(legacy).unwrap();
+        let created = create(&state, before).unwrap();
+        f.moved(true);
+        let legacy_review = review_baseline(Some(&f.root), legacy).unwrap();
+        assert!(legacy_review.acknowledgeable_offline_libraries.is_empty());
+        assert!(!admissible(&legacy_review, std::slice::from_ref(&offline)));
+        fs::create_dir_all(offline.join("steamapps")).unwrap();
+        assert!(record_rebind_with_ack(&state, &created.tracking_id, 0, &f.new, Some(&f.root), std::slice::from_ref(&offline)).is_err());
         assert!(record_rebind(&state, &created.tracking_id, 0, &f.new, Some(&f.root)).is_err());
     }
 

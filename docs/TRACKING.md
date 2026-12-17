@@ -17,14 +17,27 @@ cacheshift track-review cs-track-XXXXXXXXXXXXXXXX --state-dir "$STATE"
 
 ## Explicit observation rebinding
 
-After a later library move, review the existing ID. A candidate is not proof of data lineage. The operator may explicitly append a new observed binding only when the old and new observations are fully inspectable, a unique move candidate exists, the prefix resolves to the same observed directory, and the expected library and revision match:
+After a later library move, review the existing ID. A candidate is not proof of data lineage. The operator may explicitly append a new observed binding only when the source and destination observations are inspectable, a unique move candidate exists, the prefix resolves to the same observed directory, and the expected library and revision match:
 
 ```sh
 cacheshift track-rebind cs-track-XXXXXXXXXXXXXXXX --state-dir "$STATE" \
   --expect-revision 0 --expect-library /path/to/new/SteamLibrary --confirm
 ```
 
-No writes are made to Steam, the old/new game install, compatdata, launch options, shader caches or backup directories. Different, missing or unverified prefixes, offline/unverified libraries (even unrelated ones), changed mount evidence, duplicates, stale revision, an unchanged binding, or an unexpected destination refuse the append. A rejected append does not change the tracking history. Keep all data for manual review.
+No writes are made to Steam, the old/new game install, compatdata, launch options, shader caches or backup directories. Different, missing or unverified prefixes, unknown/unverified libraries, unacknowledged offline registrations, changed mount evidence, duplicates, stale revision, an unchanged binding, or an unexpected destination refuse the append. A rejected append does not change the tracking history. Keep all data for manual review.
+
+### M4.3: explicitly acknowledge disconnected unrelated libraries
+
+By default any unresolved library still blocks an observation binding append. A repeatable per-rebind option allows the operator to acknowledge only the exact unrelated registered paths positively classified offline in both the recorded and fresh observations:
+
+```sh
+cacheshift track-rebind cs-track-XXXXXXXXXXXXXXXX --state-dir "$STATE" \
+  --expect-revision 0 --expect-library /path/to/new/SteamLibrary \
+  --ack-offline-library /path/to/disconnected/library-one \
+  --ack-offline-library /path/to/disconnected/library-two --confirm
+```
+
+Review output lists unresolved libraries and those observed offline in both snapshots. All offline paths must be explicitly listed exactly once; online, unknown, newly absent, newly connected or newly registered offline libraries cannot be waived. Missing or unverified source/destination and divergent prefixes remain blockers. Legacy observations without the explicit offline evidence cannot be used to authorize this exception; review remains available and previous fully observed histories remain readable. The accepted paths are appended to the new tracking record, not globally trusted or silently reused for subsequent moves. The exception changes only CacheShift observation metadata, never Steam registration, prefix contents or live migration authorization. Acknowledging offline libraries does not rule out duplicate games on them.
 
 A new append uses an exclusive cooperative directory lock, private generated directory, non-replacing synchronized record publication, increasing revision and a re-read of prior records and current discovery immediately before publication. Older binding records remain immutable by this workflow. State files contain local paths and filesystem/inode information; keep them private. Readers reject unknown entries, gaps, unsafe file types/permissions, unsupported versions and inconsistent history. A partially published or malformed store requires review, not automatic cleanup. Limits are 512 tracking identities, 128 observations per identity and 64 KiB per record.
 
@@ -32,7 +45,7 @@ The tracking ID persists across normal invocations and library changes. Mount ID
 
 ## Validation
 
-The same generated library-move fixture script now also creates a dedicated isolated tracking store, captures revision zero, reviews the synthetic move, appends revision one only with exact expected evidence, checks the ID and origin record hash, and refuses a stale revision. It never modifies real Steam paths.
+The same generated library-move fixture script now also creates a dedicated isolated tracking store, captures revision zero, reviews the synthetic move, appends revision one only with exact expected evidence, checks the ID and origin record hash, refuses a stale revision, and tests explicit acknowledgement of an unrelated synthetic offline library while refusing the default unacknowledged append. It never modifies real Steam paths.
 
 ```sh
 bash scripts/test-library-move-fixture.sh /path/to/hdd-parent /path/to/ssd-parent

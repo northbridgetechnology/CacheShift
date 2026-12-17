@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M4.2 persistent observational game tracking preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M4.3 offline library acknowledgement for observational tracking preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -240,7 +240,9 @@ cacheshift track-add 2694490 --state-dir "$STATE"
 cacheshift track-list --state-dir "$STATE"
 ```
 
-M4.2 preserves an opaque game tracking identity across an explicitly reviewed library-binding change. Tracking writes only to a dedicated private state directory; it does not adopt an existing manual optimization, transfer game data or authorize migration. Use the printed ID with `track-review`; `track-rebind` requires a confirmed exact revision and new library plus matching prefix evidence and fully observed libraries. See [tracking and safety boundaries](docs/TRACKING.md).
+M4.2 preserves an opaque game tracking identity across an explicitly reviewed library-binding change. Tracking writes only to a dedicated private state directory; it does not adopt an existing manual optimization, transfer game data or authorize migration. Use the printed ID with `track-review`; `track-rebind` requires a confirmed exact revision and new library plus matching prefix evidence. M4.3 permits an explicit per-rebind acknowledgement for unrelated libraries observed offline both before and after the move; it never unregisters a library or permits a live data change. See [tracking and safety boundaries](docs/TRACKING.md).
+
+The M4.2 real-host CachyOS validation passed all 62 tests, strict Clippy and formatting. The synthetic ext4-to-Btrfs move retained the same tracking ID, preserved revision zero, appended revision one, recognized the new binding, and refused stale revision and conflicting prefix scenarios.
 
 ## Safety and privacy
 

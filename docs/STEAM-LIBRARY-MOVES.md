@@ -69,3 +69,5 @@ bash scripts/test-library-move-fixture.sh /path/to/hdd-parent /path/to/ssd-paren
 It creates fresh retained workspaces, exports a baseline, simulates registering a new library and moving the synthetic install, preserves a generated link, then observes missing and divergent prefix cases. It refuses obvious Steam library paths and does not invoke Steam. The expected exit codes from the individual reviews are 0, 2, 2, 2; the script returns success only if the named states also match.
 
 M4.2 extends the fixture harness with an observational stable-ID tracking round trip. It does not adopt game data, relocate a prefix or alter Steam settings. See [tracking](TRACKING.md).
+
+M4.3 permits a metadata-only tracking rebind to explicitly acknowledge unrelated registrations observed offline in both snapshots, while unknown/newly unavailable and actual source/destination evidence remain blocking. Offline duplicates cannot be ruled out and live migration remains disabled. See [tracking](TRACKING.md).
