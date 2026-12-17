@@ -1,13 +1,14 @@
-use cacheshift_core::{shader_plan, GraphicsBackend, ShaderPlan, ShaderPlanOptions,
+use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_compare,
-    shader_report, shader_runtime, shader_snapshot, track_add, track_list,
-    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory,
-    JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport,
-    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
-    RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison, ShaderReport,
-    ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
+    shader_plan, shader_report, shader_runtime, shader_snapshot, track_add, track_list,
+    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
+    GraphicsBackend, Inventory, JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan,
+    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison,
+    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
+    SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -557,19 +558,43 @@ fn shader_compare_text(report: &ShaderComparison) {
     }
 }
 fn shader_plan_text(report: &ShaderPlan) {
-    println!("Shader optimization preview: {} ({}) | Read-only", report.name, report.app_id);
-    println!("Profile: {:?} | User-declared backend: {:?}", report.profile, report.user_declared_backend);
-    println!("NVIDIA driver observed: {} | Requested: {}", report.nvidia_driver_observed, report.nvidia_requested);
+    println!(
+        "Shader optimization preview: {} ({}) | Read-only",
+        report.name, report.app_id
+    );
+    println!(
+        "Profile: {:?} | User-declared backend: {:?}",
+        report.profile, report.user_declared_backend
+    );
+    println!(
+        "NVIDIA driver observed: {} | Requested: {}",
+        report.nvidia_driver_observed, report.nvidia_requested
+    );
     println!("Launch settings: {}", report.launch_inspection);
-    println!("Destination: {} ({})", report.destination.root.display(), report.destination.status);
-    println!("Destination mount: {}", mount_text(report.destination.mount.as_ref()));
+    println!(
+        "Destination: {} ({})",
+        report.destination.root.display(),
+        report.destination.status
+    );
+    println!(
+        "Destination mount: {}",
+        mount_text(report.destination.mount.as_ref())
+    );
     if let Some(bytes) = report.destination.available_bytes {
-        println!("Available: {:.2} GiB | Reserve: {:.2} GiB", bytes as f64 / 1073741824.0, report.destination.reserve_bytes as f64 / 1073741824.0);
+        println!(
+            "Available: {:.2} GiB | Reserve: {:.2} GiB",
+            bytes as f64 / 1073741824.0,
+            report.destination.reserve_bytes as f64 / 1073741824.0
+        );
     }
     for step in &report.steps {
         println!("\n{}: {}\n  {}", step.component, step.status, step.reason);
         if let Some(path) = &step.configured_path {
-            println!("  Observed: {} [{}]", path.display(), mount_text(step.observed_mount.as_ref()));
+            println!(
+                "  Observed: {} [{}]",
+                path.display(),
+                mount_text(step.observed_mount.as_ref())
+            );
         }
         if let (Some(var), Some(path)) = (&step.variable, &step.proposed_path) {
             println!("  Candidate variable: {var}");
@@ -1264,11 +1289,29 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 shader_compare_text(&report);
             }
         }
-        Command::ShaderPlan { app_id, profile, backend, nvidia, destination, reserve_gib, library, account } => {
+        Command::ShaderPlan {
+            app_id,
+            profile,
+            backend,
+            nvidia,
+            destination,
+            reserve_gib,
+            library,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
-            let plan = shader_plan(&inventory, game, ShaderPlanOptions {
-                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
-            })?;
+            let plan = shader_plan(
+                &inventory,
+                game,
+                ShaderPlanOptions {
+                    profile: profile.into(),
+                    backend: backend.into(),
+                    nvidia,
+                    destination,
+                    reserve_gib,
+                    account,
+                },
+            )?;
             if matches!(cli.format, Format::Json) {
                 json(&plan)?;
             } else {
