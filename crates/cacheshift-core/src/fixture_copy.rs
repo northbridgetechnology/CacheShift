@@ -170,7 +170,9 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
             if meta.mode() & 0o400 == 0 {
                 return Err(format!("File is not owner-readable: {}", path.display()));
             }
-            scanned_bytes = scanned_bytes.checked_add(meta.len()).ok_or("Fixture size overflow")?;
+            scanned_bytes = scanned_bytes
+                .checked_add(meta.len())
+                .ok_or("Fixture size overflow")?;
             if scanned_bytes > 4 * 1024 * 1024 {
                 return Err("Synthetic fixture exceeds 4 MiB logical byte inspection limit".into());
             }

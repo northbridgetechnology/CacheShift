@@ -1,7 +1,8 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal, run_copy_fixture, run_transaction_fixture,
-    scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library,
-    Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
+    run_copy_fixture, run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game,
+    Inventory, JournalReport, JournalStage, Library, Plan, PreflightReport, PreflightStatus,
+    Profile, ReconciliationReport, ReconciliationStatus,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -491,9 +492,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
-    if let Command::JournalReconcile { journal, source_parent, destination_parent } = &cli.command {
+    if let Command::JournalReconcile {
+        journal,
+        source_parent,
+        destination_parent,
+    } = &cli.command
+    {
         if cli.steam_root.is_some() {
-            return Err("journal-reconcile does not accept --steam-root or use Steam discovery".into());
+            return Err(
+                "journal-reconcile does not accept --steam-root or use Steam discovery".into(),
+            );
         }
         let report = reconcile_fixture_journal(journal, source_parent, destination_parent)?;
         if matches!(cli.format, Format::Json) {
@@ -501,11 +509,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         } else {
             reconciliation_text(&report);
         }
-        return Ok(if report.status == ReconciliationStatus::MatchingCopyRecorded {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if report.status == ReconciliationStatus::MatchingCopyRecorded {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
 
     let inventory = scan(cli.steam_root.as_deref())?;
@@ -520,7 +530,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
         Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
-        | Command::JournalInspect { .. } | Command::JournalReconcile { .. } => {
+        | Command::JournalInspect { .. }
+        | Command::JournalReconcile { .. } => {
             unreachable!("fixture commands handled before Steam discovery")
         }
         Command::Scan | Command::Doctor => {

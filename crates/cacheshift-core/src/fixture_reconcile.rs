@@ -63,16 +63,26 @@ impl ParentAnchor {
                     || !matches!(mount.filesystem.as_str(), "ext4" | "btrfs" | "xfs")
             })
         {
-            return Err(format!("Fixture parent mount or storage tier unverified: {}", path.display()));
+            return Err(format!(
+                "Fixture parent mount or storage tier unverified: {}",
+                path.display()
+            ));
         }
-        Ok(Self { path: path.to_owned(), meta, mount: mount.clone() })
+        Ok(Self {
+            path: path.to_owned(),
+            meta,
+            mount: mount.clone(),
+        })
     }
 
     fn check(&self, mounts: &[Mount]) -> Result<(), String> {
         if !same_dir(&self.path, &self.meta)
             || storage::for_path(mounts, &self.path) != Some(&self.mount)
         {
-            return Err(format!("Fixture parent identity or mount changed: {}", self.path.display()));
+            return Err(format!(
+                "Fixture parent identity or mount changed: {}",
+                self.path.display()
+            ));
         }
         Ok(())
     }
@@ -80,15 +90,25 @@ impl ParentAnchor {
 
 fn direct_generated_child(path: &Path, parent: &Path, prefix: &str) -> bool {
     path.parent() == Some(parent)
-        && path.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix(prefix))
-            .is_some_and(|suffix| suffix.len() == 6 && suffix.bytes().all(|c| c.is_ascii_alphanumeric()))
-        && path.components().all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(prefix))
+            .is_some_and(|suffix| {
+                suffix.len() == 6 && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+            })
+        && path
+            .components()
+            .all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
 }
 
 fn private_dir(path: &Path, uid: u32) -> Result<Metadata, String> {
     let meta = ordinary_dir(path)?;
     if meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
-        return Err(format!("Fixture directory is not private and user-owned: {}", path.display()));
+        return Err(format!(
+            "Fixture directory is not private and user-owned: {}",
+            path.display()
+        ));
     }
     Ok(meta)
 }
@@ -101,7 +121,10 @@ fn check_workspace(
     uid: u32,
 ) -> Result<(), String> {
     if !direct_generated_child(&workspace.path, &parent.path, prefix) {
-        return Err("Recorded workspace is not a generated direct child of the explicitly selected parent".into());
+        return Err(
+            "Recorded workspace is not a generated direct child of the explicitly selected parent"
+                .into(),
+        );
     }
     let meta = private_dir(&workspace.path, uid)?;
     let mount = storage::for_path(mounts, &workspace.path).ok_or("Workspace mount unknown")?;
@@ -113,7 +136,10 @@ fn check_workspace(
         || mount.filesystem != workspace.filesystem
         || mounts.iter().any(|m| m.target.starts_with(&workspace.path))
     {
-        return Err(format!("Recorded workspace identity or mount differs, or nested mount observed: {}", workspace.path.display()));
+        return Err(format!(
+            "Recorded workspace identity or mount differs, or nested mount observed: {}",
+            workspace.path.display()
+        ));
     }
     Ok(())
 }
@@ -145,8 +171,20 @@ fn observe(
         let mounts = storage::read()?;
         source.check(&mounts)?;
         destination.check(&mounts)?;
-        check_workspace(&intent.source_workspace, source, "cacheshift-copy-src.", &mounts, uid)?;
-        check_workspace(&intent.destination_workspace, destination, "cacheshift-copy-dst.", &mounts, uid)?;
+        check_workspace(
+            &intent.source_workspace,
+            source,
+            "cacheshift-copy-src.",
+            &mounts,
+            uid,
+        )?;
+        check_workspace(
+            &intent.destination_workspace,
+            destination,
+            "cacheshift-copy-dst.",
+            &mounts,
+            uid,
+        )?;
         if !same_dir(&journal.journal_directory, journal_identity) {
             return Err("Journal directory identity changed".into());
         }
@@ -184,15 +222,29 @@ fn observe(
     }
     guard()?;
     let (status, detail, summary) = match (journal.last_recorded_stage, copy) {
-        (JournalStage::IntentRecorded, None) => (ReconciliationStatus::IntentOnlyNoCopy, "Intent recorded; original fixture observed, no destination prefix observed.", None),
-        (JournalStage::CopyStarted, None) => (ReconciliationStatus::CopyStartedNoCopy, "Copy start recorded; original fixture observed, no destination prefix observed.", None),
-        (JournalStage::CopyVerified, None) => return Err("Verification recorded but destination prefix is missing".into()),
-        (JournalStage::IntentRecorded, Some(_)) => return Err("Destination appeared after intent-only record".into()),
+        (JournalStage::IntentRecorded, None) => (
+            ReconciliationStatus::IntentOnlyNoCopy,
+            "Intent recorded; original fixture observed, no destination prefix observed.",
+            None,
+        ),
+        (JournalStage::CopyStarted, None) => (
+            ReconciliationStatus::CopyStartedNoCopy,
+            "Copy start recorded; original fixture observed, no destination prefix observed.",
+            None,
+        ),
+        (JournalStage::CopyVerified, None) => {
+            return Err("Verification recorded but destination prefix is missing".into())
+        }
+        (JournalStage::IntentRecorded, Some(_)) => {
+            return Err("Destination appeared after intent-only record".into())
+        }
         (stage, Some(copy)) => {
             let summary = compare_entries(&before, &copy)?;
             if stage == JournalStage::CopyVerified {
                 if journal.recorded_summary.as_ref() != Some(&summary) {
-                    return Err("Observed matching copy summary differs from recorded verification".into());
+                    return Err(
+                        "Observed matching copy summary differs from recorded verification".into(),
+                    );
                 }
                 (ReconciliationStatus::MatchingCopyRecorded, "Copy matches the currently observed source on verified fields and recorded summary; historical content is not proven.", Some(summary))
             } else {
@@ -211,9 +263,16 @@ fn reconcile(
     require_distinct_tiers: bool,
 ) -> Result<ReconciliationReport, String> {
     let source = ParentAnchor::observe(source_parent, uid, require_distinct_tiers.then_some(true))?;
-    let destination = ParentAnchor::observe(destination_parent, uid, require_distinct_tiers.then_some(false))?;
-    if source.path.starts_with(&destination.path) || destination.path.starts_with(&source.path)
-        || (require_distinct_tiers && (source.meta.dev() == destination.meta.dev() || source.mount.device == destination.mount.device))
+    let destination = ParentAnchor::observe(
+        destination_parent,
+        uid,
+        require_distinct_tiers.then_some(false),
+    )?;
+    if source.path.starts_with(&destination.path)
+        || destination.path.starts_with(&source.path)
+        || (require_distinct_tiers
+            && (source.meta.dev() == destination.meta.dev()
+                || source.mount.device == destination.mount.device))
     {
         return Err("Select separate non-overlapping original fixture parents".into());
     }
@@ -235,10 +294,11 @@ fn reconcile(
         return Err("Journal workspace has an unexpected mount boundary".into());
     }
     let journal = fixture_journal::inspect(journal_path, uid)?;
-    let (status, detail, observed_summary) = match observe(&journal, &source, &destination, uid, &journal_identity) {
-        Ok(result) => result,
-        Err(reason) => (ReconciliationStatus::Conflict, reason, None),
-    };
+    let (status, detail, observed_summary) =
+        match observe(&journal, &source, &destination, uid, &journal_identity) {
+            Ok(result) => result,
+            Err(reason) => (ReconciliationStatus::Conflict, reason, None),
+        };
     Ok(ReconciliationReport {
         schema_version: 1,
         fixture_only: true,
@@ -261,13 +321,21 @@ pub fn reconcile_fixture_journal(
     source_parent: &Path,
     destination_parent: &Path,
 ) -> Result<ReconciliationReport, String> {
-    reconcile(journal_path, source_parent, destination_parent, preflight::current_uid()?, true)
+    reconcile(
+        journal_path,
+        source_parent,
+        destination_parent,
+        preflight::current_uid()?,
+        true,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture_copy::{create_source_fixture, journaled_copy, reserve_workspace, FixtureContext};
+    use crate::fixture_copy::{
+        create_source_fixture, journaled_copy, reserve_workspace, FixtureContext,
+    };
     use crate::fixture_journal::FixtureStop;
     use std::os::unix::fs::symlink;
 
@@ -287,8 +355,10 @@ mod tests {
             let destination_parent = root.path().join("destination-parent");
             fs::create_dir(&source_parent).unwrap();
             fs::create_dir(&destination_parent).unwrap();
-            let source_workspace = reserve_workspace(&source_parent, "cacheshift-copy-src.").unwrap();
-            let destination_workspace = reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
+            let source_workspace =
+                reserve_workspace(&source_parent, "cacheshift-copy-src.").unwrap();
+            let destination_workspace =
+                reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
             let mounts = storage::read().unwrap();
             let mount = storage::for_path(&mounts, root.path()).unwrap().clone();
             let context = FixtureContext {
@@ -300,32 +370,78 @@ mod tests {
             create_source_fixture(&context.source()).unwrap();
             let uid = fs::metadata(&context.source_workspace).unwrap().uid();
             let report = journaled_copy(&context, &|| Ok(()), uid, stop).unwrap();
-            Self { _root: root, source_parent, destination_parent, context, uid, journal: report.journal_directory }
+            Self {
+                _root: root,
+                source_parent,
+                destination_parent,
+                context,
+                uid,
+                journal: report.journal_directory,
+            }
         }
 
         fn inspect(&self) -> ReconciliationReport {
-            reconcile(&self.journal, &self.source_parent, &self.destination_parent, self.uid, false).unwrap()
+            reconcile(
+                &self.journal,
+                &self.source_parent,
+                &self.destination_parent,
+                self.uid,
+                false,
+            )
+            .unwrap()
         }
     }
 
     #[test]
     fn reconciles_three_original_journal_scenarios_without_mutation() {
         for (stop, expected) in [
-            (FixtureStop::None, ReconciliationStatus::MatchingCopyRecorded),
-            (FixtureStop::AfterIntent, ReconciliationStatus::IntentOnlyNoCopy),
-            (FixtureStop::AfterCopy, ReconciliationStatus::MatchingCopyUnrecorded),
+            (
+                FixtureStop::None,
+                ReconciliationStatus::MatchingCopyRecorded,
+            ),
+            (
+                FixtureStop::AfterIntent,
+                ReconciliationStatus::IntentOnlyNoCopy,
+            ),
+            (
+                FixtureStop::AfterCopy,
+                ReconciliationStatus::MatchingCopyUnrecorded,
+            ),
         ] {
             let fixture = TestFixture::new(stop);
             let source = snapshot(&fixture.context.source(), fixture.uid).unwrap();
-            let destination = target_snapshot(&fixture.context.target(), fixture.uid, fs::metadata(&fixture.context.destination_workspace).unwrap().dev()).unwrap();
+            let destination = target_snapshot(
+                &fixture.context.target(),
+                fixture.uid,
+                fs::metadata(&fixture.context.destination_workspace)
+                    .unwrap()
+                    .dev(),
+            )
+            .unwrap();
             let journal = fixture_journal::inspect(&fixture.journal, fixture.uid).unwrap();
             let report = fixture.inspect();
             assert_eq!(report.status, expected);
             assert!(!report.recovery_authorized);
             assert!(!report.historical_content_proven);
-            assert_eq!(snapshot(&fixture.context.source(), fixture.uid).unwrap(), source);
-            assert_eq!(target_snapshot(&fixture.context.target(), fixture.uid, fs::metadata(&fixture.context.destination_workspace).unwrap().dev()).unwrap(), destination);
-            assert_eq!(fixture_journal::inspect(&fixture.journal, fixture.uid).unwrap(), journal);
+            assert_eq!(
+                snapshot(&fixture.context.source(), fixture.uid).unwrap(),
+                source
+            );
+            assert_eq!(
+                target_snapshot(
+                    &fixture.context.target(),
+                    fixture.uid,
+                    fs::metadata(&fixture.context.destination_workspace)
+                        .unwrap()
+                        .dev()
+                )
+                .unwrap(),
+                destination
+            );
+            assert_eq!(
+                fixture_journal::inspect(&fixture.journal, fixture.uid).unwrap(),
+                journal
+            );
         }
     }
 
@@ -333,7 +449,10 @@ mod tests {
     fn missing_copy_is_distinguished_from_recorded_verification_conflict() {
         let started = TestFixture::new(FixtureStop::AfterCopy);
         fs::remove_dir_all(started.context.target()).unwrap();
-        assert_eq!(started.inspect().status, ReconciliationStatus::CopyStartedNoCopy);
+        assert_eq!(
+            started.inspect().status,
+            ReconciliationStatus::CopyStartedNoCopy
+        );
         let complete = TestFixture::new(FixtureStop::None);
         fs::remove_dir_all(complete.context.target()).unwrap();
         assert_eq!(complete.inspect().status, ReconciliationStatus::Conflict);
@@ -345,12 +464,23 @@ mod tests {
         fs::create_dir(intent_only.context.target()).unwrap();
         assert_eq!(intent_only.inspect().status, ReconciliationStatus::Conflict);
         let started = TestFixture::new(FixtureStop::AfterCopy);
-        fs::write(started.context.target().join("pfx/drive_c/empty.txt"), b"changed").unwrap();
+        fs::write(
+            started.context.target().join("pfx/drive_c/empty.txt"),
+            b"changed",
+        )
+        .unwrap();
         assert_eq!(started.inspect().status, ReconciliationStatus::Conflict);
-        fs::rename(started.context.target(), started.context.destination_workspace.join("retained-copy")).unwrap();
+        fs::rename(
+            started.context.target(),
+            started.context.destination_workspace.join("retained-copy"),
+        )
+        .unwrap();
         symlink(started.context.source(), started.context.target()).unwrap();
         assert_eq!(started.inspect().status, ReconciliationStatus::Conflict);
-        assert!(fs::symlink_metadata(started.context.target()).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(started.context.target())
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 
     #[test]
@@ -358,16 +488,41 @@ mod tests {
         let fixture = TestFixture::new(FixtureStop::AfterCopy);
         let unrelated = fixture._root.path().join("unrelated");
         fs::create_dir(&unrelated).unwrap();
-        let report = reconcile(&fixture.journal, &unrelated, &fixture.destination_parent, fixture.uid, false).unwrap();
+        let report = reconcile(
+            &fixture.journal,
+            &unrelated,
+            &fixture.destination_parent,
+            fixture.uid,
+            false,
+        )
+        .unwrap();
         assert_eq!(report.status, ReconciliationStatus::Conflict);
-        assert!(reconcile(&fixture.journal, &fixture.source_parent, &unrelated, fixture.uid, false).is_err());
+        assert!(reconcile(
+            &fixture.journal,
+            &fixture.source_parent,
+            &unrelated,
+            fixture.uid,
+            false
+        )
+        .is_err());
         let journal = fixture_journal::inspect(&fixture.journal, fixture.uid).unwrap();
         let anchor = ParentAnchor::observe(&fixture.source_parent, fixture.uid, None).unwrap();
         let mounts = storage::read().unwrap();
         let mut evidence = journal.intent.source_workspace;
         evidence.mount_id = evidence.mount_id.wrapping_add(1);
-        assert!(check_workspace(&evidence, &anchor, "cacheshift-copy-src.", &mounts, fixture.uid).is_err());
-        fs::rename(fixture.context.source(), fixture.context.source_workspace.join("retained-source")).unwrap();
+        assert!(check_workspace(
+            &evidence,
+            &anchor,
+            "cacheshift-copy-src.",
+            &mounts,
+            fixture.uid
+        )
+        .is_err());
+        fs::rename(
+            fixture.context.source(),
+            fixture.context.source_workspace.join("retained-source"),
+        )
+        .unwrap();
         create_source_fixture(&fixture.context.source()).unwrap();
         assert_eq!(fixture.inspect().status, ReconciliationStatus::Conflict);
     }
