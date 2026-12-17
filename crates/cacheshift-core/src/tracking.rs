@@ -1,8 +1,7 @@
 //! Persistent opt-in observation records. No ownership/adoption of game data.
 //! Only explicit private state directories are written; Steam paths are never mutated.
 use crate::{
-    capture_move_baseline,
-    fixture_journal,
+    capture_move_baseline, fixture_journal,
     library_move::{compare_baselines, review_baseline},
     preflight, storage, Mount, MoveBaseline, MoveReview, MoveStatus, PrefixContinuity,
 };
@@ -19,15 +18,21 @@ const MAX_TRACKS: usize = 512;
 const MAX_REVISIONS: usize = 128;
 
 fn valid_id(id: &str) -> bool {
-    id.strip_prefix(PREFIX).is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    id.strip_prefix(PREFIX)
+        .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 fn private_dir(path: &Path, uid: u32) -> Result<Metadata, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o7777 != 0o700
+    if !meta.is_dir()
+        || meta.uid() != uid
+        || meta.mode() & 0o7777 != 0o700
         || fs::canonicalize(path).ok().as_deref() != Some(path)
     {
-        return Err(format!("Select an ordinary canonical owned mode-0700 state directory: {}", path.display()));
+        return Err(format!(
+            "Select an ordinary canonical owned mode-0700 state directory: {}",
+            path.display()
+        ));
     }
     Ok(meta)
 }
@@ -58,15 +63,37 @@ impl StateRoot {
         if storage::stale_external_mount(path, Some(mount))
             || (supported && !matches!(mount.filesystem.as_str(), "ext4" | "btrfs" | "xfs"))
             || (write && !mount.writable)
-            || mounts.iter().any(|m| m.target != mount.target && m.target.starts_with(path))
+            || mounts
+                .iter()
+                .any(|m| m.target != mount.target && m.target.starts_with(path))
         {
             return Err("Unsupported, unverified or nested state mount".into());
         }
-        let lock = File::from(open(path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(|e| e.to_string())?);
+        let lock = File::from(
+            open(
+                path,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|e| e.to_string())?,
+        );
         // Cooperative lock on the state directory descriptor; creates no lock file.
-        flock(&lock, if write { FlockOperation::NonBlockingLockExclusive } else { FlockOperation::NonBlockingLockShared })
-            .map_err(|e| format!("State directory busy or lock unavailable: {e}"))?;
-        let state = Self { path: path.to_owned(), lock, original, mount: mount.clone(), uid };
+        flock(
+            &lock,
+            if write {
+                FlockOperation::NonBlockingLockExclusive
+            } else {
+                FlockOperation::NonBlockingLockShared
+            },
+        )
+        .map_err(|e| format!("State directory busy or lock unavailable: {e}"))?;
+        let state = Self {
+            path: path.to_owned(),
+            lock,
+            original,
+            mount: mount.clone(),
+            uid,
+        };
         state.check()?;
         Ok(state)
     }
@@ -75,9 +102,12 @@ impl StateRoot {
         let actual = private_dir(&self.path, self.uid)?;
         let fd = self.lock.metadata().map_err(|e| e.to_string())?;
         let mounts = storage::read()?;
-        if !same_identity(&actual, &self.original) || !same_identity(&fd, &self.original)
+        if !same_identity(&actual, &self.original)
+            || !same_identity(&fd, &self.original)
             || storage::for_path(&mounts, &self.path) != Some(&self.mount)
-            || mounts.iter().any(|m| m.target != self.mount.target && m.target.starts_with(&self.path))
+            || mounts
+                .iter()
+                .any(|m| m.target != self.mount.target && m.target.starts_with(&self.path))
         {
             return Err("State directory identity or mount changed".into());
         }
@@ -150,7 +180,8 @@ fn name(revision: u32) -> String {
 fn admissible(review: &MoveReview) -> bool {
     review.status == MoveStatus::MoveCandidate
         && review.prefix_continuity == PrefixContinuity::SameObservedDirectory
-        && review.before.fully_observed() && review.current.fully_observed()
+        && review.before.fully_observed()
+        && review.current.fully_observed()
         && review.current.library().is_ok()
 }
 
@@ -159,7 +190,8 @@ fn validate_chain(records: &[Record], id: &str) -> Result<(), String> {
         return Err("Missing or excessive tracking history; retain state directory".into());
     }
     for (index, record) in records.iter().enumerate() {
-        if record.schema_version != 1 || record.tracking_id != id || record.revision != index as u32 {
+        if record.schema_version != 1 || record.tracking_id != id || record.revision != index as u32
+        {
             return Err("Invalid or inconsistent tracking record".into());
         }
         record.baseline.library()?;
@@ -170,7 +202,10 @@ fn validate_chain(records: &[Record], id: &str) -> Result<(), String> {
         } else {
             let previous = &records[index - 1];
             if record.event != Event::BindingReviewed
-                || !admissible(&compare_baselines(previous.baseline.clone(), record.baseline.clone())?)
+                || !admissible(&compare_baselines(
+                    previous.baseline.clone(),
+                    record.baseline.clone(),
+                )?)
             {
                 return Err("Invalid observed library-binding transition".into());
             }
@@ -226,14 +261,20 @@ fn list(state: &StateRoot) -> Result<Vec<TrackingSummary>, String> {
     let mut result = Vec::new();
     for entry in fs::read_dir(&state.path).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let id = entry.file_name().into_string().map_err(|_| "Invalid state entry name")?;
+        let id = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Invalid state entry name")?;
         if result.len() >= MAX_TRACKS || !valid_id(&id) {
-            return Err("Unexpected or excessive state entries; use a dedicated tracking state directory".into());
+            return Err(
+                "Unexpected or excessive state entries; use a dedicated tracking state directory"
+                    .into(),
+            );
         }
         result.push(summary(&read_chain(state, &id)?)?);
     }
     state.check()?;
-    result.sort_by(|a,b| a.tracking_id.cmp(&b.tracking_id));
+    result.sort_by(|a, b| a.tracking_id.cmp(&b.tracking_id));
     Ok(result)
 }
 
@@ -244,18 +285,42 @@ fn create(state: &StateRoot, baseline: MoveBaseline) -> Result<TrackingSummary, 
         return Err("Tracking store capacity reached".into());
     }
     // Never generate a second identity merely because the library changed.
-    if let Some(previous) = existing.iter().find(|r| r.app_id == baseline.app_id && r.steam_root == baseline.steam_root()) {
-        return Err(format!("App already tracked in this Steam installation: {}; review that identity", previous.tracking_id));
+    if let Some(previous) = existing
+        .iter()
+        .find(|r| r.app_id == baseline.app_id && r.steam_root == baseline.steam_root())
+    {
+        return Err(format!(
+            "App already tracked in this Steam installation: {}; review that identity",
+            previous.tracking_id
+        ));
     }
-    let mut record = Record { schema_version: 1, tracking_id: format!("{PREFIX}AAAAAAAAAAAAAAAA"), revision: 0, event: Event::TrackCreated, baseline };
-    if serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?.len() + 1 > 64 * 1024 {
+    let mut record = Record {
+        schema_version: 1,
+        tracking_id: format!("{PREFIX}AAAAAAAAAAAAAAAA"),
+        revision: 0,
+        event: Event::TrackCreated,
+        baseline,
+    };
+    if serde_json::to_vec_pretty(&record)
+        .map_err(|e| e.to_string())?
+        .len()
+        + 1
+        > 64 * 1024
+    {
         return Err("Tracking record exceeds size limit".into());
     }
     state.check()?;
-    let directory = tempfile::Builder::new().prefix(PREFIX).rand_bytes(16)
-        .permissions(Permissions::from_mode(0o700)).tempdir_in(&state.path)
-        .map_err(|e| e.to_string())?.keep();
-    let id = directory.file_name().and_then(|s| s.to_str()).ok_or("Invalid generated tracking ID")?;
+    let directory = tempfile::Builder::new()
+        .prefix(PREFIX)
+        .rand_bytes(16)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(&state.path)
+        .map_err(|e| e.to_string())?
+        .keep();
+    let id = directory
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid generated tracking ID")?;
     let (checked, meta) = state.child(id)?;
     if checked != directory {
         return Err("Generated state directory differs".into());
@@ -263,8 +328,12 @@ fn create(state: &StateRoot, baseline: MoveBaseline) -> Result<TrackingSummary, 
     fixture_journal::sync_path(&state.path)?;
     record.tracking_id = id.into();
     state.check_child(&directory, &meta)?;
-    fixture_journal::publish_record(&directory, &name(0), &record)
-        .map_err(|e| format!("Tracking creation incomplete; directory retained: {}: {e}", directory.display()))?;
+    fixture_journal::publish_record(&directory, &name(0), &record).map_err(|e| {
+        format!(
+            "Tracking creation incomplete; directory retained: {}: {e}",
+            directory.display()
+        )
+    })?;
     state.check_child(&directory, &meta)?;
     summary(&read_chain(state, id)?)
 }
@@ -276,10 +345,19 @@ fn review(state: &StateRoot, id: &str, root: Option<&Path>) -> Result<TrackingRe
     if read_chain(state, id)? != records {
         return Err("Tracking history changed during observation".into());
     }
-    Ok(TrackingReview { tracking: summary(&records)?, review: report })
+    Ok(TrackingReview {
+        tracking: summary(&records)?,
+        review: report,
+    })
 }
 
-fn record_rebind(state: &StateRoot, id: &str, expected_revision: u32, expected_library: &Path, root: Option<&Path>) -> Result<TrackingSummary, String> {
+fn record_rebind(
+    state: &StateRoot,
+    id: &str,
+    expected_revision: u32,
+    expected_library: &Path,
+    root: Option<&Path>,
+) -> Result<TrackingSummary, String> {
     let records = read_chain(state, id)?;
     let last = records.last().ok_or("Tracking history empty")?;
     if last.revision != expected_revision || records.len() >= MAX_REVISIONS {
@@ -303,7 +381,13 @@ fn record_rebind(state: &StateRoot, id: &str, expected_revision: u32, expected_l
         return Err("Library move evidence changed; review again".into());
     }
     let revision = expected_revision + 1;
-    let record = Record { schema_version: 1, tracking_id: id.into(), revision, event: Event::BindingReviewed, baseline: fresh.current };
+    let record = Record {
+        schema_version: 1,
+        tracking_id: id.into(),
+        revision,
+        event: Event::BindingReviewed,
+        baseline: fresh.current,
+    };
     state.check_child(&directory, &meta)?;
     fixture_journal::publish_record(&directory, &name(revision), &record)?;
     state.check_child(&directory, &meta)?;
@@ -311,7 +395,11 @@ fn record_rebind(state: &StateRoot, id: &str, expected_revision: u32, expected_l
 }
 
 /// Create an opt-in observation identity in the explicitly chosen state directory.
-pub fn track_add(state_dir: &Path, root: Option<&Path>, app_id: u32) -> Result<TrackingSummary, String> {
+pub fn track_add(
+    state_dir: &Path,
+    root: Option<&Path>,
+    app_id: u32,
+) -> Result<TrackingSummary, String> {
     let state = StateRoot::open(state_dir, preflight::current_uid()?, true, true)?;
     create(&state, capture_move_baseline(root, app_id)?)
 }
@@ -323,13 +411,23 @@ pub fn track_list(state_dir: &Path) -> Result<Vec<TrackingSummary>, String> {
 }
 
 /// Compare a tracked identity against current Steam evidence without writing.
-pub fn track_review(state_dir: &Path, id: &str, root: Option<&Path>) -> Result<TrackingReview, String> {
+pub fn track_review(
+    state_dir: &Path,
+    id: &str,
+    root: Option<&Path>,
+) -> Result<TrackingReview, String> {
     let state = StateRoot::open(state_dir, preflight::current_uid()?, false, true)?;
     review(&state, id, root)
 }
 
 /// Explicitly advance only the tracking observation, never game data or ownership.
-pub fn track_rebind(state_dir: &Path, id: &str, expected_revision: u32, expected_library: &Path, root: Option<&Path>) -> Result<TrackingSummary, String> {
+pub fn track_rebind(
+    state_dir: &Path,
+    id: &str,
+    expected_revision: u32,
+    expected_library: &Path,
+    root: Option<&Path>,
+) -> Result<TrackingSummary, String> {
     let state = StateRoot::open(state_dir, preflight::current_uid()?, true, true)?;
     record_rebind(&state, id, expected_revision, expected_library, root)
 }
@@ -378,11 +476,33 @@ mod tests {
             fs::create_dir(&target).unwrap();
             fs::write(target.join("save"), b"retain").unwrap();
             fs::create_dir(install(&old)).unwrap();
-            fs::write(manifest(&old), format!(r#""AppState" {{ "appid" "{APP}" "name" "Fixture" "installdir" "Fixture" }}"#)).unwrap();
-            fs::write(root.join("steamapps/libraryfolders.vdf"), format!(r#""libraryfolders" {{ "0" {{ "path" "{}" }} "1" {{ "path" "{}" }} }}"#, old.display(), new.display())).unwrap();
+            fs::write(
+                manifest(&old),
+                format!(
+                    r#""AppState" {{ "appid" "{APP}" "name" "Fixture" "installdir" "Fixture" }}"#
+                ),
+            )
+            .unwrap();
+            fs::write(
+                root.join("steamapps/libraryfolders.vdf"),
+                format!(
+                    r#""libraryfolders" {{ "0" {{ "path" "{}" }} "1" {{ "path" "{}" }} }}"#,
+                    old.display(),
+                    new.display()
+                ),
+            )
+            .unwrap();
             symlink(&target, prefix(&old)).unwrap();
             let uid = fs::metadata(&state_path).unwrap().uid();
-            Self { _temp: temp, state_path, root, old, new, target, uid }
+            Self {
+                _temp: temp,
+                state_path,
+                root,
+                old,
+                new,
+                target,
+                uid,
+            }
         }
         fn state(&self, write: bool) -> StateRoot {
             StateRoot::open(&self.state_path, self.uid, write, false).unwrap()
@@ -425,7 +545,10 @@ mod tests {
         assert_eq!(fs::read(first).unwrap(), original_bytes);
         assert_eq!(fs::read(f.target.join("save")).unwrap(), b"retain");
         assert_eq!(fs::read_link(prefix(&f.new)).unwrap(), f.target);
-        assert_eq!(review(&state, id, Some(&f.root)).unwrap().review.status, MoveStatus::Unchanged);
+        assert_eq!(
+            review(&state, id, Some(&f.root)).unwrap().review.status,
+            MoveStatus::Unchanged
+        );
         assert!(record_rebind(&state, id, 0, &f.new, Some(&f.root)).is_err());
         assert!(create(&state, capture_move_baseline(Some(&f.root), APP).unwrap()).is_err());
     }
@@ -484,7 +607,20 @@ mod tests {
         let state = f.state(true);
         let created = f.add(&state);
         assert!(read_chain(&state, "../outside").is_err());
-        assert_eq!(review(&state, &created.tracking_id, Some(&other.root)).unwrap().review.status, MoveStatus::Unverified);
-        assert!(record_rebind(&state, &created.tracking_id, 0, &other.new, Some(&other.root)).is_err());
+        assert_eq!(
+            review(&state, &created.tracking_id, Some(&other.root))
+                .unwrap()
+                .review
+                .status,
+            MoveStatus::Unverified
+        );
+        assert!(record_rebind(
+            &state,
+            &created.tracking_id,
+            0,
+            &other.new,
+            Some(&other.root)
+        )
+        .is_err());
     }
 }

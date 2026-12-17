@@ -29,7 +29,9 @@ pub use library_move::{
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
 pub use preflight::{preflight, Check, CheckState, PreflightReport, PreflightStatus, TreeSummary};
 pub use storage::Mount;
-pub use tracking::{track_add, track_list, track_review, track_rebind, TrackingSummary, TrackingReview};
+pub use tracking::{
+    track_add, track_list, track_rebind, track_review, TrackingReview, TrackingSummary,
+};
 
 pub const PROJECT_NAME: &str = "CacheShift";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

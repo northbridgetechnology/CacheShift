@@ -362,11 +362,18 @@ impl MoveBaseline {
         Ok(&valid_baseline(self)?.path)
     }
     pub(crate) fn fully_observed(&self) -> bool {
-        self.warnings.is_empty() && self.libraries.iter().all(|l| l.directory.is_some() && l.manifest != Manifest::Unverified)
+        self.warnings.is_empty()
+            && self
+                .libraries
+                .iter()
+                .all(|l| l.directory.is_some() && l.manifest != Manifest::Unverified)
     }
 }
 
-pub(crate) fn review_baseline(root: Option<&Path>, before: MoveBaseline) -> Result<MoveReview, String> {
+pub(crate) fn review_baseline(
+    root: Option<&Path>,
+    before: MoveBaseline,
+) -> Result<MoveReview, String> {
     valid_baseline(&before)?;
     let current = stable_observation(root, before.app_id, Some(&before.folder))?;
     compare_baselines(before, current)
@@ -412,7 +419,10 @@ fn matching_directory(a: &Location, b: &Location) -> bool {
         && a.identity == b.identity
 }
 
-pub(crate) fn compare_baselines(before: MoveBaseline, current: MoveBaseline) -> Result<MoveReview, String> {
+pub(crate) fn compare_baselines(
+    before: MoveBaseline,
+    current: MoveBaseline,
+) -> Result<MoveReview, String> {
     let prior = valid_baseline(&before)?;
     let candidates = present_apps(&current);
     let selected = if candidates.len() == 1 {
