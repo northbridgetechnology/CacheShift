@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.1 read-only shader-cache diagnostics preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.2 read-only shader-cache and selected-process initial-environment diagnostics preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -67,6 +67,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Steam library move location review | Implemented in M4.1; user-exported observational baseline only |
 | Persistent game tracking | Implemented in M4.2; explicit private tracking state and reviewed observation rebind only |
 | Shader-cache diagnostics | Implemented in M5.1; literal settings and bounded file metadata, no runtime verification |
+| Selected-process shader environment comparison | Implemented in M5.2; explicit matching PID, initial environment only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -278,6 +279,17 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
 
+### Shader-cache diagnostics (M5.1–M5.2)
+
+```sh
+cacheshift shader-report 2694490
+cacheshift --format json shader-report 2694490
+# While the game is running, replace PID with its actual process ID:
+cacheshift shader-runtime 2694490 --pid PID
+```
+
+Distinguish Steam, NVIDIA, VKD3D-Proton, version-dependent DXVK and known PoE2-specific caches. Report configured paths, logical file sizes and physical mount observations separately from possible default or historical artifacts. The selected-PID command compares allowlisted values in the initial process environment against scoped literal settings and discovered Steam paths; it does not read other process environments. No cache changes or conclusions about cache hits. See [shader diagnostics](docs/SHADER-DIAGNOSTICS.md).
+
 ## Contributing
 
 Reports of storage layouts, cache configurations, compatibility problems and repeatable test cases are welcome through [GitHub Issues](https://github.com/northbridgetechnology/CacheShift/issues). Remove user paths, account identifiers, secrets and unrelated personal details before sharing logs. Test write operations only with disposable fixtures until migration safety gates are satisfied.
@@ -285,12 +297,3 @@ Reports of storage layouts, cache configurations, compatibility problems and rep
 ## License
 
 [MIT](LICENSE). CacheShift is an independent community project and is not affiliated with Valve, Grinding Gear Games or GPU vendors.
-
-### Shader-cache diagnostics (M5.1)
-
-```sh
-cacheshift shader-report 2694490
-cacheshift --format json shader-report 2694490
-```
-
-Distinguish Steam, NVIDIA, VKD3D-Proton, version-dependent DXVK and known PoE2-specific caches. Report configured paths, logical file sizes and physical mount observations separately from possible default or historical artifacts. No cache changes or conclusions about cache hits. See [shader diagnostics](docs/SHADER-DIAGNOSTICS.md).

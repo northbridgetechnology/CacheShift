@@ -1,7 +1,7 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report,
+    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report, shader_runtime, ShaderRuntimeReport,
     track_add, track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport,
     FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, MoveReview, MoveStatus,
     Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
@@ -167,6 +167,16 @@ enum Command {
     /// Observe shader-cache configuration and bounded on-disk metadata.
     ShaderReport {
         app_id: u32,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Compare a selected same-user game PID's initial environment with shader settings.
+    ShaderRuntime {
+        app_id: u32,
+        #[arg(long)]
+        pid: u32,
         #[arg(long)]
         library: Option<PathBuf>,
         #[arg(long)]
@@ -416,6 +426,22 @@ fn shader_text(report: &ShaderReport) {
     println!("No runtime verification, cache changes or Steam writes.");
 }
 
+fn shader_runtime_text(report: &ShaderRuntimeReport) {
+    println!("Shader runtime observation: {} ({}) | Read-only", report.name, report.app_id);
+    println!("PID: {} | Start ticks: {}", report.pid, report.start_ticks);
+    println!("Library: {}", report.library.display());
+    println!("Evidence: {}", report.observation);
+    println!("Mount namespace: {}", report.mount_namespace);
+    println!("Launch settings: {}", report.launch_inspection);
+    for item in &report.settings {
+        println!("\n{}: {}", item.variable, item.observation);
+        println!("  Reference ({}): {}", item.reference_kind, item.reference.as_deref().unwrap_or("not observed"));
+        println!("  Initial environment: {}", item.process_initial_value.as_deref().unwrap_or("not observed or invalid"));
+    }
+    for note in &report.notes {
+        println!("- {note}");
+    }
+}
 fn plan_text(p: &Plan) {
     println!("Optimization plan: {} ({})", p.name, p.app_id);
     println!(
@@ -1062,6 +1088,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 json(&report)?;
             } else {
                 shader_text(&report);
+            }
+        }
+        Command::ShaderRuntime { app_id, pid, library, account } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let report = shader_runtime(game, pid, account)?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                shader_runtime_text(&report);
             }
         }
         Command::Plan {

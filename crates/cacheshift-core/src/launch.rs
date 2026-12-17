@@ -176,6 +176,7 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
         } else if matches!(key, NVIDIA_PATH | VKD3D_PATH | DXVK_PATH | DXVK_LEGACY_PATH) {
             let path = PathBuf::from(value);
             if !path.is_absolute()
+                || value.chars().any(char::is_control)
                 || path
                     .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir))

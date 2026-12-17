@@ -29,6 +29,22 @@ Sampling is metadata-only with a maximum of 4,096 entries per observation and de
 - [DXVK readme](https://github.com/doitsujin/dxvk): newer internal shader-cache controls and version-dependent defaults.
 - [Valve DXVK tree](https://github.com/ValveSoftware/dxvk): legacy state-cache controls; availability depends on the bundled version.
 
-No software version, configuration outside the scoped launch settings, effective runtime environment, global Steam shader preference, cache-hit ratio, persistence across restarts or renderer has been verified. Later M5 work should verify effective runtime assignments and compare bounded before/after observations, then preview changes without replacing user launch settings.
+No software version, configuration outside the scoped launch settings, effective runtime environment, global Steam shader preference, cache-hit ratio, persistence across restarts or renderer has been verified. M5.2 adds a separate selected-process initial-environment observation below. Later M5 work should compare bounded before/after observations, then preview changes without replacing user launch settings.
 
 No cache generation, clearing, relocation, Steam writes or process termination.
+
+
+## M5.2: selected running process initial environment
+
+While the game is running, locate its PID using your ordinary process viewer or `ps -u "$USER" -o pid,comm`. Select the actual game process rather than Steam, a shell or an unrelated wrapper.
+
+```sh
+cacheshift shader-runtime 2694490 --pid PID
+cacheshift --format json shader-runtime 2694490 --pid PID
+```
+
+Replace PID with the numeric process ID. An exact library/account selection is available with the same flags as shader-report. No other process environments are scanned. The selected process must have matching same-user credentials, Steam compatibility AppID and discovered install path. Optional Steam identity/client markers must not conflict. Start ticks and observable executable/mount-namespace links and allowlisted values are checked repeatedly. A wrapper can inherit the markers; they do not prove executable identity. Errors, mismatches, over-limit or changing evidence cause refusal (exit 1); a completed observation exits 0 even where individual settings are missing, invalid, different or unverified.
+
+Only fixed shader and association keys are parsed from up to 1 MiB of initial process environment per read. The complete environment is never emitted or stored; invalid allowlisted values are not printed. Unrelated variable values are ignored. No command lines, process memory, signals, elevation or writes. The mount namespace is compared to that of the observer, without resolving paths through the process root. This distinguishes a literal path match from proven runtime accessibility; neither a same nor a different mount namespace establishes such accessibility.
+
+[Linux proc_pid_environ(5)](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html) explains that the file reflects the initial environment at execution, not necessarily subsequent changes. This report cannot establish that a particular graphics API consumed a value or that a cache is actively being read. Compare a stopped-game shader-report, an in-game shader-runtime observation and a later stopped-game shader-report; M5.3 will introduce structured persistence observations. No shader-cache cleanup or changes are performed. Redact user paths/account IDs if sharing results.
