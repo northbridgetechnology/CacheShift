@@ -1,6 +1,9 @@
 //! Linux mount inventory. Unknown device mappings stay unknown.
 use serde::Serialize;
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Mount {
@@ -56,23 +59,26 @@ fn rotational(source: &str) -> Option<bool> {
 }
 
 pub(crate) fn parse(input: &str) -> Vec<Mount> {
-    input.lines().filter_map(|line| {
-        let (before, after) = line.split_once(" - ")?;
-        let fields: Vec<_> = before.split_whitespace().collect();
-        let extra: Vec<_> = after.split_whitespace().collect();
-        if fields.len() < 6 || extra.len() < 3 {
-            return None;
-        }
-        let source = decode(extra[1]);
-        Some(Mount {
-            id: fields[0].parse().ok()?,
-            device: fields[2].to_owned(),
-            target: PathBuf::from(decode(fields[4])),
-            filesystem: extra[0].to_owned(),
-            rotational: rotational(&source),
-            source,
+    input
+        .lines()
+        .filter_map(|line| {
+            let (before, after) = line.split_once(" - ")?;
+            let fields: Vec<_> = before.split_whitespace().collect();
+            let extra: Vec<_> = after.split_whitespace().collect();
+            if fields.len() < 6 || extra.len() < 3 {
+                return None;
+            }
+            let source = decode(extra[1]);
+            Some(Mount {
+                id: fields[0].parse().ok()?,
+                device: fields[2].to_owned(),
+                target: PathBuf::from(decode(fields[4])),
+                filesystem: extra[0].to_owned(),
+                rotational: rotational(&source),
+                source,
+            })
         })
-    }).collect()
+        .collect()
 }
 
 pub(crate) fn read() -> Result<Vec<Mount>, String> {
@@ -82,7 +88,9 @@ pub(crate) fn read() -> Result<Vec<Mount>, String> {
 }
 
 pub(crate) fn for_path<'a>(mounts: &'a [Mount], path: &Path) -> Option<&'a Mount> {
-    mounts.iter().filter(|m| path.starts_with(&m.target))
+    mounts
+        .iter()
+        .filter(|m| path.starts_with(&m.target))
         .max_by_key(|m| (m.target.components().count(), m.id))
 }
 
@@ -91,10 +99,11 @@ pub(crate) fn for_path<'a>(mounts: &'a [Mount], path: &Path) -> Option<&'a Mount
 pub(crate) fn stale_external_mount(path: &Path, mount: Option<&Mount>) -> bool {
     ["/run/media", "/media", "/mnt"].iter().any(|prefix| {
         let prefix = Path::new(prefix);
-        path.starts_with(prefix) && match mount {
-            None => true,
-            Some(m) => !m.target.starts_with(prefix) || m.target == prefix,
-        }
+        path.starts_with(prefix)
+            && match mount {
+                None => true,
+                Some(m) => !m.target.starts_with(prefix) || m.target == prefix,
+            }
     })
 }
 
@@ -104,11 +113,19 @@ mod tests {
 
     #[test]
     fn deepest_mount_matches_and_decodes() {
-        let mounts = parse("10 1 0:1 / / rw - ext4 /dev/mock rw\n\
-                            11 10 0:2 / /mnt/My\\040Drive rw - ext4 /dev/mock2 rw");
+        let mounts = parse(
+            "10 1 0:1 / / rw - ext4 /dev/mock rw\n\
+                            11 10 0:2 / /mnt/My\\040Drive rw - ext4 /dev/mock2 rw",
+        );
         let m = for_path(&mounts, Path::new("/mnt/My Drive/SteamLibrary")).unwrap();
         assert_eq!(m.id, 11);
-        assert!(!stale_external_mount(Path::new("/mnt/My Drive/SteamLibrary"), Some(m)));
-        assert!(stale_external_mount(Path::new("/mnt/Offline/SteamLibrary"), mounts.first()));
+        assert!(!stale_external_mount(
+            Path::new("/mnt/My Drive/SteamLibrary"),
+            Some(m)
+        ));
+        assert!(stale_external_mount(
+            Path::new("/mnt/Offline/SteamLibrary"),
+            mounts.first()
+        ));
     }
 }
