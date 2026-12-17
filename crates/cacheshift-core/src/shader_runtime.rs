@@ -18,15 +18,31 @@ const CLIENT: &str = "STEAM_COMPAT_CLIENT_INSTALL_PATH";
 const PREFIX: &str = "STEAM_COMPAT_DATA_PATH";
 const STEAM_SHADER: &str = "STEAM_COMPAT_SHADER_PATH";
 const KEYS: &[&str] = &[
-    APP, INSTALL, CLIENT, PREFIX, STEAM_SHADER, "SteamAppId", "SteamGameId",
-    launch::NVIDIA_PATH, launch::NVIDIA_ENABLE, launch::NVIDIA_SIZE,
-    launch::VKD3D_PATH, launch::DXVK_PATH, launch::DXVK_ENABLE,
-    launch::DXVK_LEGACY_PATH, launch::DXVK_LEGACY_ENABLE,
+    APP,
+    INSTALL,
+    CLIENT,
+    PREFIX,
+    STEAM_SHADER,
+    "SteamAppId",
+    "SteamGameId",
+    launch::NVIDIA_PATH,
+    launch::NVIDIA_ENABLE,
+    launch::NVIDIA_SIZE,
+    launch::VKD3D_PATH,
+    launch::DXVK_PATH,
+    launch::DXVK_ENABLE,
+    launch::DXVK_LEGACY_PATH,
+    launch::DXVK_LEGACY_ENABLE,
 ];
 const SETTINGS: &[&str] = &[
-    launch::NVIDIA_PATH, launch::NVIDIA_ENABLE, launch::NVIDIA_SIZE,
-    launch::VKD3D_PATH, launch::DXVK_PATH, launch::DXVK_ENABLE,
-    launch::DXVK_LEGACY_PATH, launch::DXVK_LEGACY_ENABLE,
+    launch::NVIDIA_PATH,
+    launch::NVIDIA_ENABLE,
+    launch::NVIDIA_SIZE,
+    launch::VKD3D_PATH,
+    launch::DXVK_PATH,
+    launch::DXVK_ENABLE,
+    launch::DXVK_LEGACY_PATH,
+    launch::DXVK_LEGACY_ENABLE,
 ];
 
 #[derive(Debug, Serialize)]
@@ -68,23 +84,41 @@ fn safe_path(value: &str) -> bool {
         && value.len() <= PATH_LIMIT
         && !value.chars().any(char::is_control)
         && Path::new(value).is_absolute()
-        && !Path::new(value).components().any(|c| matches!(c, Component::ParentDir))
+        && !Path::new(value)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
 }
 
 fn normalize(key: &str, value: &[u8]) -> EnvValue {
     let Ok(value) = std::str::from_utf8(value) else {
         return EnvValue::Invalid;
     };
-    if matches!(key, launch::NVIDIA_ENABLE | launch::DXVK_ENABLE | launch::DXVK_LEGACY_ENABLE) {
-        return if matches!(value, "0" | "1") { EnvValue::Valid(value.into()) } else { EnvValue::Invalid };
+    if matches!(
+        key,
+        launch::NVIDIA_ENABLE | launch::DXVK_ENABLE | launch::DXVK_LEGACY_ENABLE
+    ) {
+        return if matches!(value, "0" | "1") {
+            EnvValue::Valid(value.into())
+        } else {
+            EnvValue::Invalid
+        };
     }
-    if matches!(key, APP | "SteamAppId" | "SteamGameId" | launch::NVIDIA_SIZE) {
-        return value.parse::<u64>().map_or(EnvValue::Invalid, |n| EnvValue::Valid(n.to_string()));
+    if matches!(
+        key,
+        APP | "SteamAppId" | "SteamGameId" | launch::NVIDIA_SIZE
+    ) {
+        return value
+            .parse::<u64>()
+            .map_or(EnvValue::Invalid, |n| EnvValue::Valid(n.to_string()));
     }
     if key == launch::VKD3D_PATH && value == "0" {
         return EnvValue::Valid("0".into());
     }
-    if safe_path(value) { EnvValue::Valid(value.into()) } else { EnvValue::Invalid }
+    if safe_path(value) {
+        EnvValue::Valid(value.into())
+    } else {
+        EnvValue::Invalid
+    }
 }
 
 fn parse_environment(raw: &[u8]) -> Result<AllowedEnvironment, String> {
@@ -99,7 +133,11 @@ fn parse_environment(raw: &[u8]) -> Result<AllowedEnvironment, String> {
         let Ok(key) = std::str::from_utf8(&record[..pos]) else {
             continue;
         };
-        if KEYS.contains(&key) && observed.insert(key.to_owned(), normalize(key, &record[pos + 1..])).is_some() {
+        if KEYS.contains(&key)
+            && observed
+                .insert(key.to_owned(), normalize(key, &record[pos + 1..]))
+                .is_some()
+        {
             return Err("Duplicate allowlisted environment variable; observation refused".into());
         }
     }
@@ -138,9 +176,12 @@ fn corroborate(env: &AllowedEnvironment, game: &Game) -> Result<(), String> {
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let file = fs::File::open(path).map_err(|_| "Selected process evidence unavailable or permission denied")?;
+    let file = fs::File::open(path)
+        .map_err(|_| "Selected process evidence unavailable or permission denied")?;
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).map_err(|_| "Selected process evidence could not be read")?;
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Selected process evidence could not be read")?;
     if bytes.len() as u64 > limit {
         return Err("Selected process evidence exceeded the inspection limit".into());
     }
@@ -148,7 +189,8 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 }
 
 fn read_meta(path: &Path) -> Result<String, String> {
-    String::from_utf8(read_limited(path, META_LIMIT)?).map_err(|_| "Malformed process metadata".into())
+    String::from_utf8(read_limited(path, META_LIMIT)?)
+        .map_err(|_| "Malformed process metadata".into())
 }
 
 fn start_ticks(raw: &str, pid: u32) -> Option<u64> {
@@ -163,9 +205,13 @@ fn start_ticks(raw: &str, pid: u32) -> Option<u64> {
 
 fn own_uid(status: &str, uid: u32) -> bool {
     let mut rows = status.lines().filter_map(|l| l.strip_prefix("Uid:"));
-    let Some(row) = rows.next() else { return false; };
+    let Some(row) = rows.next() else {
+        return false;
+    };
     let values: Vec<_> = row.split_whitespace().map(str::parse::<u32>).collect();
-    rows.next().is_none() && values.len() == 4 && values.iter().all(|v| v.as_ref().ok() == Some(&uid))
+    rows.next().is_none()
+        && values.len() == 4
+        && values.iter().all(|v| v.as_ref().ok() == Some(&uid))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -179,7 +225,8 @@ fn identity(proc_dir: &Path, pid: u32, uid: u32) -> Result<Identity, String> {
     if !own_uid(&read_meta(&proc_dir.join("status"))?, uid) {
         return Err("Selected process does not have matching user credentials".into());
     }
-    let start = start_ticks(&read_meta(&proc_dir.join("stat"))?, pid).ok_or("Process start-time evidence unavailable")?;
+    let start = start_ticks(&read_meta(&proc_dir.join("stat"))?, pid)
+        .ok_or("Process start-time evidence unavailable")?;
     Ok(Identity {
         start,
         mount_ns: fs::read_link(proc_dir.join("ns/mnt")).ok(),
@@ -187,7 +234,12 @@ fn identity(proc_dir: &Path, pid: u32, uid: u32) -> Result<Identity, String> {
     })
 }
 
-fn observe(proc_dir: &Path, pid: u32, uid: u32, game: &Game) -> Result<(Identity, AllowedEnvironment), String> {
+fn observe(
+    proc_dir: &Path,
+    pid: u32,
+    uid: u32,
+    game: &Game,
+) -> Result<(Identity, AllowedEnvironment), String> {
     let first = identity(proc_dir, pid, uid)?;
     let env = parse_environment(&read_limited(&proc_dir.join("environ"), ENV_LIMIT)?)?;
     corroborate(&env, game)?;
@@ -200,12 +252,22 @@ fn observe(proc_dir: &Path, pid: u32, uid: u32, game: &Game) -> Result<(Identity
     Ok((last, env))
 }
 
-fn comparison(key: &str, kind: &str, reference: Option<String>, known: bool, env: &AllowedEnvironment) -> RuntimeSetting {
+fn comparison(
+    key: &str,
+    kind: &str,
+    reference: Option<String>,
+    known: bool,
+    env: &AllowedEnvironment,
+) -> RuntimeSetting {
     let process_initial_value = valid(env, key).map(str::to_owned);
     let state = match (env.get(key), reference.as_deref(), known) {
         (Some(EnvValue::Invalid), _, _) => "invalid_initial_value",
         (_, _, false) => "reference_unverified",
-        (Some(EnvValue::Valid(v)), Some(r), _) if v == r || (safe_path(v) && safe_path(r) && Path::new(v) == Path::new(r)) => "matches_reference",
+        (Some(EnvValue::Valid(v)), Some(r), _)
+            if v == r || (safe_path(v) && safe_path(r) && Path::new(v) == Path::new(r)) =>
+        {
+            "matches_reference"
+        }
         (Some(EnvValue::Valid(_)), Some(_), _) => "differs_from_reference",
         (None, Some(_), _) => "reference_not_observed",
         (Some(EnvValue::Valid(_)), None, _) => "observed_without_literal_override",
@@ -221,13 +283,28 @@ fn comparison(key: &str, kind: &str, reference: Option<String>, known: bool, env
 }
 
 fn config_value(settings: &launch::LaunchEvidence, key: &str) -> Option<String> {
-    settings.values.get(key).map(u64::to_string).or_else(|| settings.paths.get(key).and_then(|p| p.to_str()).map(str::to_owned))
+    settings.values.get(key).map(u64::to_string).or_else(|| {
+        settings
+            .paths
+            .get(key)
+            .and_then(|p| p.to_str())
+            .map(str::to_owned)
+    })
 }
 
 /// Observe a single explicitly selected process, requiring matching user and Steam app/install evidence.
-pub fn shader_runtime(game: &Game, pid: u32, account: Option<u64>) -> Result<ShaderRuntimeReport, String> {
-    if pid == 0 || app_class(game.app_id) != AppClass::UnclassifiedApplication || !game.install_present {
-        return Err("Require a positive PID and an observed, non-infrastructure Steam installation".into());
+pub fn shader_runtime(
+    game: &Game,
+    pid: u32,
+    account: Option<u64>,
+) -> Result<ShaderRuntimeReport, String> {
+    if pid == 0
+        || app_class(game.app_id) != AppClass::UnclassifiedApplication
+        || !game.install_present
+    {
+        return Err(
+            "Require a positive PID and an observed, non-infrastructure Steam installation".into(),
+        );
     }
     let uid = preflight::current_uid()?;
     let proc_dir = Path::new("/proc").join(pid.to_string());
@@ -238,9 +315,30 @@ pub fn shader_runtime(game: &Game, pid: u32, account: Option<u64>) -> Result<Sha
         (Some(_), Some(_)) => "different_observed_mount_namespace",
         _ => "mount_namespace_unverified",
     };
-    let mut rows: Vec<_> = SETTINGS.iter().map(|key| comparison(key, "literal_launch_setting", config_value(&settings, key), settings.parsed, &env)).collect();
-    for (key, path) in [(INSTALL, &game.install_dir), (PREFIX, &game.prefix.path), (STEAM_SHADER, &game.steam_shader_cache.path)] {
-        rows.push(comparison(key, "discovered_host_path", path.to_str().map(str::to_owned), true, &env));
+    let mut rows: Vec<_> = SETTINGS
+        .iter()
+        .map(|key| {
+            comparison(
+                key,
+                "literal_launch_setting",
+                config_value(&settings, key),
+                settings.parsed,
+                &env,
+            )
+        })
+        .collect();
+    for (key, path) in [
+        (INSTALL, &game.install_dir),
+        (PREFIX, &game.prefix.path),
+        (STEAM_SHADER, &game.steam_shader_cache.path),
+    ] {
+        rows.push(comparison(
+            key,
+            "discovered_host_path",
+            path.to_str().map(str::to_owned),
+            true,
+            &env,
+        ));
     }
     Ok(ShaderRuntimeReport {
         schema_version: 1,
@@ -270,11 +368,29 @@ mod tests {
     use super::*;
     use crate::CachePresence;
     fn game() -> Game {
-        let missing = |path: &str| CachePresence { path: path.into(), state: "missing".into(), resolved_path: None, mount: None };
-        Game { app_id: 2694490, name: "Fixture".into(), install_dir: "/library/common/Game".into(), install_present: true, manifest_size_bytes: None, library: "/library".into(), steam_root: "/steam".into(), prefix: missing("/library/compatdata/2694490"), steam_shader_cache: missing("/library/shadercache/2694490") }
+        let missing = |path: &str| CachePresence {
+            path: path.into(),
+            state: "missing".into(),
+            resolved_path: None,
+            mount: None,
+        };
+        Game {
+            app_id: 2694490,
+            name: "Fixture".into(),
+            install_dir: "/library/common/Game".into(),
+            install_present: true,
+            manifest_size_bytes: None,
+            library: "/library".into(),
+            steam_root: "/steam".into(),
+            prefix: missing("/library/compatdata/2694490"),
+            steam_shader_cache: missing("/library/shadercache/2694490"),
+        }
     }
     fn stat(pid: u32, start: u64) -> String {
-        format!("{pid} (name with ) paren) S {} {start} 0", ["0"; 18].join(" "))
+        format!(
+            "{pid} (name with ) paren) S {} {start} 0",
+            ["0"; 18].join(" ")
+        )
     }
     fn matching_env() -> &'static [u8] {
         b"STEAM_COMPAT_APP_ID=2694490\0STEAM_COMPAT_INSTALL_PATH=/library/common/Game\0SteamAppId=2694490\0SECRET=never-export\0VKD3D_SHADER_CACHE_PATH=/cache/fast\0"
@@ -309,12 +425,38 @@ mod tests {
     #[test]
     fn differentiates_matching_changed_disabled_missing_and_unverified_values() {
         let env = parse_environment(b"VKD3D_SHADER_CACHE_PATH=0\0DXVK_SHADER_CACHE_PATH=relative\0__GL_SHADER_DISK_CACHE_SIZE=21474836480\0TOKEN=private\0").unwrap();
-        assert_eq!(comparison(launch::VKD3D_PATH, "literal", Some("0".into()), true, &env).observation, "matches_reference");
-        assert_eq!(comparison(launch::VKD3D_PATH, "literal", Some("/cache".into()), true, &env).observation, "differs_from_reference");
+        assert_eq!(
+            comparison(launch::VKD3D_PATH, "literal", Some("0".into()), true, &env).observation,
+            "matches_reference"
+        );
+        assert_eq!(
+            comparison(
+                launch::VKD3D_PATH,
+                "literal",
+                Some("/cache".into()),
+                true,
+                &env
+            )
+            .observation,
+            "differs_from_reference"
+        );
         let invalid = comparison(launch::DXVK_PATH, "literal", None, true, &env);
         assert_eq!(invalid.observation, "invalid_initial_value");
         assert!(invalid.process_initial_value.is_none());
-        assert_eq!(comparison(launch::NVIDIA_PATH, "literal", Some("/cache".into()), true, &env).observation, "reference_not_observed");
-        assert_eq!(comparison(launch::NVIDIA_SIZE, "literal", None, false, &env).observation, "reference_unverified");
+        assert_eq!(
+            comparison(
+                launch::NVIDIA_PATH,
+                "literal",
+                Some("/cache".into()),
+                true,
+                &env
+            )
+            .observation,
+            "reference_not_observed"
+        );
+        assert_eq!(
+            comparison(launch::NVIDIA_SIZE, "literal", None, false, &env).observation,
+            "reference_unverified"
+        );
     }
 }

@@ -1,12 +1,13 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report, shader_runtime, ShaderRuntimeReport,
-    track_add, track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport,
-    FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, MoveReview, MoveStatus,
-    Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
-    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderReport,
-    SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
+    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report,
+    shader_runtime, track_add, track_list, track_rebind_with_offline_ack, track_review,
+    CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library,
+    MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport,
+    ReconciliationStatus, RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop,
+    ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
+    TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -427,7 +428,10 @@ fn shader_text(report: &ShaderReport) {
 }
 
 fn shader_runtime_text(report: &ShaderRuntimeReport) {
-    println!("Shader runtime observation: {} ({}) | Read-only", report.name, report.app_id);
+    println!(
+        "Shader runtime observation: {} ({}) | Read-only",
+        report.name, report.app_id
+    );
     println!("PID: {} | Start ticks: {}", report.pid, report.start_ticks);
     println!("Library: {}", report.library.display());
     println!("Evidence: {}", report.observation);
@@ -435,8 +439,17 @@ fn shader_runtime_text(report: &ShaderRuntimeReport) {
     println!("Launch settings: {}", report.launch_inspection);
     for item in &report.settings {
         println!("\n{}: {}", item.variable, item.observation);
-        println!("  Reference ({}): {}", item.reference_kind, item.reference.as_deref().unwrap_or("not observed"));
-        println!("  Initial environment: {}", item.process_initial_value.as_deref().unwrap_or("not observed or invalid"));
+        println!(
+            "  Reference ({}): {}",
+            item.reference_kind,
+            item.reference.as_deref().unwrap_or("not observed")
+        );
+        println!(
+            "  Initial environment: {}",
+            item.process_initial_value
+                .as_deref()
+                .unwrap_or("not observed or invalid")
+        );
     }
     for note in &report.notes {
         println!("- {note}");
@@ -1090,7 +1103,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 shader_text(&report);
             }
         }
-        Command::ShaderRuntime { app_id, pid, library, account } => {
+        Command::ShaderRuntime {
+            app_id,
+            pid,
+            library,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             let report = shader_runtime(game, pid, account)?;
             if matches!(cli.format, Format::Json) {
