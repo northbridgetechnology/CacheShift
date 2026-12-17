@@ -421,7 +421,10 @@ fn check_workspace(
         ));
     }
     if current.dev() != earlier.dev() || current.ino() != earlier.ino() {
-        return Err(format!("Fixture workspace identity changed at {}", path.display()));
+        return Err(format!(
+            "Fixture workspace identity changed at {}",
+            path.display()
+        ));
     }
     if storage::for_path(mounts, path) != Some(expected_mount) {
         return Err(format!(
@@ -464,13 +467,23 @@ pub fn run_copy_fixture(
         let mounts = storage::read()?;
         for (path, meta, mount) in [
             (source_parent, &source_parent_meta, &source_mount),
-            (destination_parent, &destination_parent_meta, &destination_mount),
+            (
+                destination_parent,
+                &destination_parent_meta,
+                &destination_mount,
+            ),
         ] {
             if !same_dir(path, meta) {
-                return Err(format!("Fixture parent identity changed at {}", path.display()));
+                return Err(format!(
+                    "Fixture parent identity changed at {}",
+                    path.display()
+                ));
             }
             if storage::for_path(&mounts, path) != Some(mount) {
-                return Err(format!("Fixture parent mount changed at {}", path.display()));
+                return Err(format!(
+                    "Fixture parent mount changed at {}",
+                    path.display()
+                ));
             }
         }
         Ok(())
@@ -580,7 +593,8 @@ mod tests {
         let mut nested = other_mount;
         nested.target = workspace.join("nested");
         mounts_with_nested.push(nested);
-        let error = check_workspace(&workspace, &meta, mount, &mounts_with_nested, uid).unwrap_err();
+        let error =
+            check_workspace(&workspace, &meta, mount, &mounts_with_nested, uid).unwrap_err();
         assert!(error.contains("Unexpected mount at or beneath"));
         assert!(workspace.is_dir());
     }
