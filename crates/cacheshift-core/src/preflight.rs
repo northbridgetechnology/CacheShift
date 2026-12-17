@@ -266,8 +266,7 @@ impl RuntimeObservation {
         }
         if self.active.is_empty() && self.unknown.is_empty() {
             reasons.push(
-                "No matching same-user Steam/Wine/Proton process observed in this snapshot."
-                    .into(),
+                "No matching same-user Steam/Wine/Proton process observed in this snapshot.".into(),
             );
         }
         if !self.protected.is_empty() {
@@ -868,7 +867,10 @@ mod tests {
         assert_eq!(report.status, PreflightStatus::RuntimeUnverified);
         assert!(report.preview_only);
         assert!(!report.write_authorized);
-        assert_eq!(fs::read_to_string(tmp.path().join("save")).unwrap(), "fixture");
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("save")).unwrap(),
+            "fixture"
+        );
     }
 
     #[test]
