@@ -219,6 +219,30 @@ pub fn inspect_fixture_journal(directory: &Path) -> Result<JournalReport, String
     inspect(directory, preflight::current_uid()?)
 }
 
+// Shared append-only publication primitive for internal fixed record names.
+pub(crate) fn publish_record(directory: &Path, filename: &str, record: &impl Serialize) -> Result<(), String> {
+        let data = serde_json::to_vec_pretty(record).map_err(|e| e.to_string())?;
+        if data.len() as u64 + 1 > MAX_RECORD {
+            return Err("Journal record exceeds size limit".into());
+        }
+        let mut temp = tempfile::Builder::new()
+            .prefix(".pending.")
+            .permissions(Permissions::from_mode(0o600))
+            .tempfile_in(directory)
+            .map_err(|e| e.to_string())?;
+        temp.write_all(&data)
+            .and_then(|_| temp.write_all(b"\n"))
+            .map_err(|e| e.to_string())?;
+        temp.as_file().sync_all().map_err(|e| e.to_string())?;
+        // A stage is an immutable new name, never an overwrite or replacement.
+        let published = temp
+            .persist_noclobber(directory.join(filename))
+            .map_err(|e| format!("Journal stage publication failed: {}", e.error))?;
+        published.sync_all().map_err(|e| e.to_string())?;
+        sync_path(directory)?;
+    Ok(())
+}
+
 pub(crate) struct Journal {
     directory: PathBuf,
     identity: Metadata,
@@ -266,25 +290,7 @@ impl Journal {
             intent: self.intent.clone(),
             summary,
         };
-        let data = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
-        if data.len() as u64 + 1 > MAX_RECORD {
-            return Err("Journal record exceeds size limit".into());
-        }
-        let mut temp = tempfile::Builder::new()
-            .prefix(".pending.")
-            .permissions(Permissions::from_mode(0o600))
-            .tempfile_in(&self.directory)
-            .map_err(|e| e.to_string())?;
-        temp.write_all(&data)
-            .and_then(|_| temp.write_all(b"\n"))
-            .map_err(|e| e.to_string())?;
-        temp.as_file().sync_all().map_err(|e| e.to_string())?;
-        // A stage is an immutable new name, never an overwrite or replacement.
-        let published = temp
-            .persist_noclobber(self.directory.join(stage.filename()))
-            .map_err(|e| format!("Journal stage publication failed: {}", e.error))?;
-        published.sync_all().map_err(|e| e.to_string())?;
-        sync_path(&self.directory)?;
+        publish_record(&self.directory, stage.filename(), &record)?;
         self.next += 1;
         Ok(())
     }

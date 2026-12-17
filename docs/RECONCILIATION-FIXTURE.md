@@ -28,3 +28,7 @@ JSON output (`--format json`) includes recorded stage, observation status, optio
 V1 journal intent contains identities, not a historical content hash manifest. Matching two current snapshots cannot prove that either matches its historical state, especially if both were altered identically. A verified record with equal counts does not authenticate the present bytes. Records can be modified by the same user. The path-based implementation does not exclude racing changes or prove crash durability; filesystem reads may update atime. No recovery actions are exposed even for a matching copy. Preserve all workspaces and records.
 
 Tests use generated temporary trees to check all three original journal scenarios, absent copy after start, missing verified copy, unexpected target after intent, content changes, substituted symlinks, wrong parent, mount evidence mismatch, replaced source identity and oversized tree rejection. Actual ext4-to-Btrfs observations are tested separately. M3.4b will exercise backup and prefix switch in newly generated fixtures; M3.4c will test current-state rollback and newer data preservation. Live Steam migrations stay disabled.
+
+## Subsequent development
+
+M3.4a passed real-host CachyOS reconciliation for the three earlier controlled scenarios and all 36 automated tests. M3.4b adds a separate [disposable switch fixture](SWITCH-FIXTURE.md); v1 copy reconciliation intentionally does not interpret that switch journal or authorize recovery.

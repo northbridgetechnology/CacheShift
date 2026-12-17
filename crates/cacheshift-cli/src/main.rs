@@ -1,8 +1,8 @@
 use cacheshift_core::{
     app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
-    run_copy_fixture, run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game,
+    run_copy_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game,
     Inventory, JournalReport, JournalStage, Library, Plan, PreflightReport, PreflightStatus,
-    Profile, ReconciliationReport, ReconciliationStatus,
+    Profile, ReconciliationReport, ReconciliationStatus, SwitchFixtureReport, SwitchStage, SwitchStop,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -59,6 +59,25 @@ impl From<StopArg> for FixtureStop {
             StopArg::None => Self::None,
             StopArg::AfterIntent => Self::AfterIntent,
             StopArg::AfterCopy => Self::AfterCopy,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SwitchStopArg {
+    None,
+    AfterIntent,
+    AfterRename,
+    AfterLink,
+}
+
+impl From<SwitchStopArg> for SwitchStop {
+    fn from(value: SwitchStopArg) -> Self {
+        match value {
+            SwitchStopArg::None => Self::None,
+            SwitchStopArg::AfterIntent => Self::AfterIntent,
+            SwitchStopArg::AfterRename => Self::AfterRename,
+            SwitchStopArg::AfterLink => Self::AfterLink,
         }
     }
 }
@@ -136,6 +155,15 @@ enum Command {
         source_parent: PathBuf,
         #[arg(long)]
         destination_parent: PathBuf,
+    },
+    /// Copy, back up and link only freshly generated synthetic fixture directories.
+    SwitchFixture {
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        destination_parent: PathBuf,
+        #[arg(long, value_enum, default_value = "none")]
+        stop_after: SwitchStopArg,
     },
     Doctor,
 }
@@ -410,6 +438,22 @@ fn reconciliation_text(report: &ReconciliationReport) {
     println!("Read-only observation; no files intentionally written, moved, or removed.");
 }
 
+fn switch_text(report: &SwitchFixtureReport) {
+    println!("Disposable fixture switch: {:?}", report.last_recorded_stage);
+    println!("Transaction: {}", report.transaction_id);
+    println!("Observed state: {:?}", report.observed_state);
+    println!("Original path: {}", report.source_prefix.display());
+    println!("Backup path: {}", report.backup_prefix.display());
+    println!("Target path: {}", report.target_prefix.display());
+    println!("Copy journal: {}", report.copy_journal_directory.display());
+    println!("Switch journal: {}", report.switch_journal_directory.display());
+    println!("Backup verified: {}", report.backup_verified);
+    println!("Link verified: {}", report.link_verified);
+    println!("Verified copy: {} files, {} directories, {} symlinks, {} hard-link groups, {} logical bytes",
+        report.summary.regular_files, report.summary.directories, report.summary.symlinks, report.summary.hard_link_groups, report.summary.logical_regular_bytes);
+    println!("Fixture only. Both workspaces retained; recovery and live migration disabled.");
+}
+
 fn select_game<'a>(
     inventory: &'a Inventory,
     app_id: u32,
@@ -518,6 +562,23 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
+    if let Command::SwitchFixture { source_parent, destination_parent, stop_after } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("switch-fixture does not accept --steam-root or use Steam discovery".into());
+        }
+        let report = run_switch_fixture(source_parent, destination_parent, (*stop_after).into())?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            switch_text(&report);
+        }
+        return Ok(if report.last_recorded_stage == SwitchStage::SwitchVerified {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
+    }
+
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -531,7 +592,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }
-        | Command::JournalReconcile { .. } => {
+        | Command::JournalReconcile { .. } | Command::SwitchFixture { .. } => {
             unreachable!("fixture commands handled before Steam discovery")
         }
         Command::Scan | Command::Doctor => {

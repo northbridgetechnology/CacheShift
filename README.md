@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.4a disposable fixture reconciliation preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.4b disposable prefix switch preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -61,6 +61,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Verified disposable-fixture copy | Implemented in M3.2; generated fixtures only, never live game data |
 | Disposable transaction journal and recorded-state inspection | Implemented in M3.3; synthetic data only |
 | Read-only fixture journal reconciliation | Implemented in M3.4a; no write authorization |
+| Disposable backup rename and prefix switch | Implemented in M3.4b; new synthetic workspaces only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -177,9 +178,20 @@ cacheshift journal-reconcile --journal /path/to/generated-destination/journal \
 
 M3.4a observes the recorded fixture workspaces and the current source/copy snapshots after checking their identities and mounts. It distinguishes a matching but unrecorded copy, a recorded matching copy, a missing copy, and conflicts. This is not historical data authentication or permission to recover. See [fixture reconciliation](docs/RECONCILIATION-FIXTURE.md).
 
+The M3.4a real-host reconciliation passed all 36 automated tests, formatting and strict Clippy, and correctly distinguished the three previously generated ext4-to-Btrfs fixtures: recorded matching copy (0), intent only with no copy (2), and matching unrecorded copy (2).
+
+### Disposable backup and prefix switch
+
+```sh
+cacheshift switch-fixture --source-parent /path/to/hdd-parent \
+  --destination-parent /path/to/ssd-parent
+```
+
+M3.4b creates new synthetic workspaces, verifies the copy, records a separate switch intent/manifest, renames the original to a retained sibling backup and installs a non-replacing symbolic link. Controlled checkpoints exercise missing journal outcomes. It does not accept existing game paths or execute recovery or rollback. See [disposable prefix switch](docs/SWITCH-FIXTURE.md).
+
 ## Safety and privacy
 
-- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture and transaction-fixture commands write only new isolated synthetic test trees and, for the latter, the fixture journal.
+- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture, transaction-fixture and switch-fixture commands write only new isolated synthetic test trees and associated fixture journals; only switch-fixture renames the newly generated original and installs a synthetic prefix link.
 - Preserve existing data, launch settings, user-created links and backups; uncertain or conflicting paths require review.
 - Treat unavailable or ambiguously mounted libraries conservatively.
 - Future migrations must verify copied data, confirm stopped processes and preserve newer saves during rollback.

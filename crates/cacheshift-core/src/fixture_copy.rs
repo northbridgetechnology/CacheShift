@@ -2,6 +2,9 @@
 //! This is not a live-prefix executor. Path-based observation has race limits.
 #[path = "fixture_reconcile.rs"]
 mod reconciliation;
+#[path = "fixture_switch.rs"]
+mod switching;
+pub use switching::{run_switch_fixture, SwitchFixtureReport, SwitchStage, SwitchStop, SwitchObservation};
 pub use reconciliation::{reconcile_fixture_journal, ReconciliationReport, ReconciliationStatus};
 
 use crate::{
@@ -49,7 +52,7 @@ pub struct CopyFixtureReport {
     pub deferred: Vec<&'static str>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 enum Payload {
     Directory,
     Regular {
@@ -63,7 +66,7 @@ enum Payload {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 struct Entry {
     payload: Payload,
     mode: u32,
