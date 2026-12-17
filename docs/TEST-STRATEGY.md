@@ -62,3 +62,5 @@ Use disposable trees and test mounts only; never a live Steam directory in CI. M
 M5.1 adds tests for allowlisted literal cache controls including VKD3D disable, modern/legacy DXVK separation, missing and aliased paths, broad-root refusal, bounded metadata and skipping nested mount/link boundaries. See [shader diagnostics](SHADER-DIAGNOSTICS.md).
 
 M5.2 tests explicit synthetic process evidence: matching UID and stat start time including parentheses in the process name, matching AppID and install path, conflicting markers, bounded environment and duplicated keys, invalid path masking, literal comparison, and unrelated variable exclusion. No running process is modified.
+
+M5.3 tests unique inode/metadata/byte comparison, hard-link name-count versus inode-count differences, no deltas on partial/replaced/moved/missing roots, valid bounded imported snapshots and refusal of invalid schema, symlinks, oversized files and inconsistent byte summaries. Imported paths are not traversed.

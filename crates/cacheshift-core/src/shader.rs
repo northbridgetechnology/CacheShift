@@ -1,6 +1,6 @@
 //! Read-only, bounded cache metadata observations. Configuration is not runtime evidence.
 use crate::{app_class, launch, preflight, storage, AppClass, Game, Inventory, Mount};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -9,8 +9,36 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const ENTRY_LIMIT: usize = 4096;
+pub(crate) const ENTRY_LIMIT: usize = 4096;
 const DEPTH_LIMIT: usize = 12;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EntryStamp {
+    pub device: u64,
+    pub inode: u64,
+    pub length: u64,
+    pub mtime: i64,
+    pub mtime_nsec: i64,
+    pub ctime: i64,
+    pub ctime_nsec: i64,
+    pub links: u64,
+}
+
+impl EntryStamp {
+    fn from_meta(meta: &fs::Metadata) -> Self {
+        Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+            length: meta.len(),
+            mtime: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            ctime: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+            links: meta.nlink(),
+        }
+    }
+}
 
 #[derive(Debug, Default, Serialize)]
 pub struct CacheSample {
@@ -20,6 +48,10 @@ pub struct CacheSample {
     pub omitted_entries: usize,
     pub newest_file_mtime_unix: Option<i64>,
     pub complete: bool,
+    #[serde(skip)]
+    pub(crate) root_stamp: Option<EntryStamp>,
+    #[serde(skip)]
+    pub(crate) files: Vec<EntryStamp>,
 }
 
 #[derive(Debug, Serialize)]
@@ -132,7 +164,15 @@ impl Probe<'_> {
             complete: true,
             ..CacheSample::default()
         };
+        sample.root_stamp = Some(EntryStamp::from_meta(&meta));
         self.sample(&resolved, mount.id, meta.dev(), 0, &mut sample);
+        // A changing or replaced root makes the sample partial. This is not a
+        // consistency snapshot: nested changes can still escape this check.
+        if fs::symlink_metadata(&resolved).ok().map(|m| EntryStamp::from_meta(&m)) != sample.root_stamp
+            || fs::canonicalize(&resolved).ok().as_ref() != Some(&resolved)
+        {
+            sample.complete = false;
+        }
         if !sample.complete {
             out.state = "partial_sample".into();
         }
@@ -165,6 +205,7 @@ impl Probe<'_> {
         }
         if meta.is_file() {
             out.regular_files += 1;
+            out.files.push(EntryStamp::from_meta(&meta));
             if let Some(bytes) = out.logical_bytes.checked_add(meta.len()) {
                 out.logical_bytes = bytes;
             } else {
@@ -404,6 +445,8 @@ mod tests {
         let observed = probe.observe("test", "fixture", Some(cache.clone()), true);
         let sample = observed.sample.unwrap();
         assert_eq!((sample.regular_files, sample.logical_bytes), (1, 5));
+        assert_eq!(sample.files.len(), 1);
+        assert!(sample.root_stamp.is_some());
         assert!(!sample.complete);
         assert_eq!(observed.state, "partial_sample");
         assert_eq!(

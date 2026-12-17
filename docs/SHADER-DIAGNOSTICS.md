@@ -47,4 +47,24 @@ Replace PID with the numeric process ID. An exact library/account selection is a
 
 Only fixed shader and association keys are parsed from up to 1 MiB of initial process environment per read. The complete environment is never emitted or stored; invalid allowlisted values are not printed. Unrelated variable values are ignored. No command lines, process memory, signals, elevation or writes. The mount namespace is compared to that of the observer, without resolving paths through the process root. This distinguishes a literal path match from proven runtime accessibility; neither a same nor a different mount namespace establishes such accessibility.
 
-[Linux proc_pid_environ(5)](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html) explains that the file reflects the initial environment at execution, not necessarily subsequent changes. This report cannot establish that a particular graphics API consumed a value or that a cache is actively being read. Compare a stopped-game shader-report, an in-game shader-runtime observation and a later stopped-game shader-report; M5.3 will introduce structured persistence observations. No shader-cache cleanup or changes are performed. Redact user paths/account IDs if sharing results.
+[Linux proc_pid_environ(5)](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html) explains that the file reflects the initial environment at execution, not necessarily subsequent changes. This report cannot establish that a particular graphics API consumed a value or that a cache is actively being read. Compare a stopped-game shader-report, an in-game shader-runtime observation and a later stopped-game shader-report; M5.3 introduces structured persistence observations below. No shader-cache cleanup or changes are performed. Redact user paths/account IDs if sharing results.
+
+
+## M5.3: before/after cache metadata observations
+
+With the game normally closed, create a private directory and export a baseline (the command always emits JSON on stdout). Play normally, exit normally, then compare:
+
+```sh
+BASELINE_DIR=$(mktemp -d)
+chmod 700 "$BASELINE_DIR"
+(umask 077; cacheshift shader-snapshot 2694490 > "$BASELINE_DIR/before.json")
+# Launch the game normally, play, and exit normally.
+cacheshift shader-compare 2694490 --snapshot "$BASELINE_DIR/before.json"
+cacheshift --format json shader-compare 2694490 --snapshot "$BASELINE_DIR/before.json"
+```
+
+The optional library/account selection remains available. The snapshot includes local path, account, device/inode, regular-file size and nanosecond modification/change times (no file names within cache directories and no cache contents). Do not publish raw snapshots. They are local, user-managed observations, not authenticated transaction records. A 16 MiB bounded ordinary-file import refuses symlinks, malformed schema and inconsistent evidence. Imported paths are never opened: comparison selects current observations independently. The baseline and current Steam app/root/install/library/account and launch inspection status must match; if a game moves through Steam, take a fresh baseline rather than comparing distinct library bindings. Changes to recognized literal controls are indicated separately.
+
+Comparable roots must have the same requested and resolved paths, provenance, observed type, storage mapping and root device/inode; both samples must be complete. The root is rechecked after sampling and conflicting hard-link observations are partial. For comparable roots, report logical summed file lengths (including hard-link names), signed logical-byte delta, unique matching device/inode pairs whose observed metadata is unchanged or changed, newly observed pairs, and no-longer observed pairs. A complete sample with zero differences is not proof of cache hits; inodes can be reused and unchanged metadata is not proof of identical bytes. Missing, relocated, replaced, alias-only or partial observations do not produce deltas. Neither elapsed time nor game execution is proven by a pair of snapshots. The snapshot captures host metadata only; use it on the same host, preferably after normal game exit. No frozen snapshot or cross-reboot device identity is established.
+
+Successful comparison exits 0 even if individual paths cannot be compared; import, discovery or identity refusal exits 1. No shader-cache files or Steam settings are modified.
