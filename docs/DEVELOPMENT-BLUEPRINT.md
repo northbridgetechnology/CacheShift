@@ -98,7 +98,7 @@ cacheshift-cli (Clap planned)    cacheshift-gui (eframe planned)
 
 ### Identity and layouts
 
-Identity is scoped to provider + canonical installation identity + library identity + app ID. Account-specific launch settings additionally include a Steam account identifier. Resolve duplicates, filesystem moves and manually registered libraries before planning; do not assume App ID alone is globally unique.
+Identity is scoped to provider + canonical installation identity + library identity + app ID. Account-specific launch settings additionally include a Steam account identifier. Resolve duplicates, filesystem moves and manually registered libraries before planning; do not assume App ID alone is globally unique. For explicitly managed games, add an opaque persistent identity independent of the current library, with immutable transaction origin and verified library-binding history. External Steam moves require explicit reconciliation before new writes; see [Steam library moves](STEAM-LIBRARY-MOVES.md).
 
 Default XDG locations (overrideable):
 ```

@@ -12,3 +12,4 @@
 - **ADR-010: Evidence-based UX.** Accepted. Cache presence, persistence, actual runtime usage, and measured performance are distinct observations.
 - **ADR-011: Adoption not ownership by guess.** Accepted. Existing optimized games can be tracked read-only or explicitly adopted; unknown origins cannot be rolled back.
 - **ADR-012: MIT license and package metadata.** Accepted license; proposed copyright holder CacheShift contributors. Repository and AUR names pending verification.
+- **ADR-013: Managed identity survives Steam library moves.** Accepted requirement. Track stable managed-game identity separately from current library bindings, retain original transaction/backup provenance, detect external moves on demand and require explicit reconciled rebind; ambiguous or divergent data blocks writes. Steam remains responsible for asset moves. See [Steam library moves](STEAM-LIBRARY-MOVES.md).

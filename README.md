@@ -213,6 +213,10 @@ cacheshift recovery-reconcile --journal /path/to/nvme-parent/cacheshift-copy-dst
 
 M3.4d reads retained generated switch or rollback journals, corroborates the copy/switch/rollback intents, validates observed manifest and namespace evidence, and distinguishes matching completion, interrupted boundaries and conflicts. It never resumes a transaction. See [reconciliation scope and test matrix](docs/RECOVERY-RECONCILIATION.md).
 
+### Moving an optimized game to a new Steam library (planned)
+
+When a user later moves a game from HDD to SSD through Steam, CacheShift should rediscover the new installation, preserve existing managed data and historical backups, detect divergent or missing prefixes, and re-evaluate whether optimization is still useful. It will not automatically move game assets, recreate links or overwrite saves. This is a design requirement, not a currently implemented managed-game rebind feature; see [Steam library move handling](docs/STEAM-LIBRARY-MOVES.md).
+
 ## Safety and privacy
 
 - Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture, transaction-fixture, switch-fixture and rollback-fixture commands write only new isolated synthetic test trees and associated fixture journals; switch and rollback fixtures perform bounded non-replacing namespace operations.

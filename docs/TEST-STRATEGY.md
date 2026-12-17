@@ -31,6 +31,7 @@ Use disposable trees and test mounts only; never a live Steam directory in CI. M
 | Rollback after newer saves | Return current prefix, retain historical snapshot and NVMe copy; compare new save bytes. |
 | Changed launch options after migration | Refuse blind overwrite; scoped conflict resolution. |
 | Missing provenance for adoption | No historical rollback falsely offered. |
+| Steam Move Install / external library relocation | Stable managed identity, explicit rebind, preserve original transaction and backup, no automatic overwrite of divergent prefixes. See [move scenarios](STEAM-LIBRARY-MOVES.md). |
 | Batch mixed success | Per-game transaction states; no cross-game damage. |
 | Reboot / crash mid-operation | Inspect journal and actual paths; recovery does not assume last recorded step completed. |
 
