@@ -6,7 +6,8 @@ mod reconciliation;
 mod switching;
 pub use reconciliation::{reconcile_fixture_journal, ReconciliationReport, ReconciliationStatus};
 pub use switching::{
-    run_rollback_fixture, run_switch_fixture, RollbackFixtureReport, RollbackObservation, RollbackStage, RollbackStop, SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,
+    run_rollback_fixture, run_switch_fixture, RollbackFixtureReport, RollbackObservation,
+    RollbackStage, RollbackStop, SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,
 };
 
 use crate::{

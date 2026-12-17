@@ -1,8 +1,8 @@
 //! Fresh synthetic round trip: restore the current copy, not a stale backup.
 //! No existing prefix, switch journal, or arbitrary recovery input is accepted.
 use super::{
-    check_open_workspace, open_workspace, private_metadata, switch_copy, verify_backup, verify_link,
-    SwitchStage, SwitchStop, BACKUP, PREFIX,
+    check_open_workspace, open_workspace, private_metadata, switch_copy, verify_backup,
+    verify_link, SwitchStage, SwitchStop, BACKUP, PREFIX,
 };
 use crate::{
     fixture_copy::{
@@ -52,8 +52,13 @@ pub enum RollbackStage {
 
 impl RollbackStage {
     const ALL: [Self; 7] = [
-        Self::RollbackIntentRecorded, Self::ReturnCopyVerified, Self::RetireLinkIntentRecorded,
-        Self::LinkRetired, Self::RestoreIntentRecorded, Self::PrefixRestored, Self::RollbackVerified,
+        Self::RollbackIntentRecorded,
+        Self::ReturnCopyVerified,
+        Self::RetireLinkIntentRecorded,
+        Self::LinkRetired,
+        Self::RestoreIntentRecorded,
+        Self::PrefixRestored,
+        Self::RollbackVerified,
     ];
     fn filename(self) -> &'static str {
         match self {
@@ -109,7 +114,10 @@ struct NodeIdentity {
 }
 impl NodeIdentity {
     fn from(meta: &Metadata) -> Self {
-        Self { device: meta.dev(), inode: meta.ino() }
+        Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+        }
     }
     fn matches(self, meta: &Metadata) -> bool {
         self.device == meta.dev() && self.inode == meta.ino()
@@ -153,23 +161,47 @@ impl RollbackJournal {
     fn create(dir: &Path, uid: u32) -> Result<Self, String> {
         let parent = dir.parent().ok_or("Rollback journal parent missing")?;
         private_metadata(parent, uid)?;
-        DirBuilder::new().mode(0o700).create(dir).map_err(|e| format!("Rollback journal creation failed: {e}"))?;
+        DirBuilder::new()
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| format!("Rollback journal creation failed: {e}"))?;
         let identity = NodeIdentity::from(&private_metadata(dir, uid)?);
         fixture_journal::sync_path(parent)?;
-        Ok(Self { dir: dir.to_owned(), identity, uid, next: 0 })
+        Ok(Self {
+            dir: dir.to_owned(),
+            identity,
+            uid,
+            next: 0,
+        })
     }
-    fn append(&mut self, stage: RollbackStage, intent: &RollbackIntent<'_>, staging_identity: Option<NodeIdentity>) -> Result<(), String> {
+    fn append(
+        &mut self,
+        stage: RollbackStage,
+        intent: &RollbackIntent<'_>,
+        staging_identity: Option<NodeIdentity>,
+    ) -> Result<(), String> {
         if RollbackStage::ALL.get(self.next) != Some(&stage)
             || (stage == RollbackStage::RollbackIntentRecorded) != staging_identity.is_none()
         {
             return Err("Rollback journal transition refused".into());
         }
-        if !self.identity.matches(&private_metadata(&self.dir, self.uid)?) {
+        if !self
+            .identity
+            .matches(&private_metadata(&self.dir, self.uid)?)
+        {
             return Err("Rollback journal directory identity changed".into());
         }
-        fixture_journal::publish_record(&self.dir, stage.filename(), &RollbackRecord {
-            schema_version: 1, fixture_only: true, stage, intent, staging_identity,
-        })?;
+        fixture_journal::publish_record(
+            &self.dir,
+            stage.filename(),
+            &RollbackRecord {
+                schema_version: 1,
+                fixture_only: true,
+                stage,
+                intent,
+                staging_identity,
+            },
+        )?;
         self.next += 1;
         Ok(())
     }
@@ -179,7 +211,11 @@ impl RollbackJournal {
 }
 
 fn regular_hash<'a>(snapshot: &'a Snapshot, path: &str) -> Result<&'a str, String> {
-    match snapshot.entries.get(Path::new(path)).map(|entry| &entry.payload) {
+    match snapshot
+        .entries
+        .get(Path::new(path))
+        .map(|entry| &entry.payload)
+    {
         Some(Payload::Regular { sha256, .. }) => Ok(sha256),
         _ => Err(format!("Expected regular fixture save missing: {path}")),
     }
@@ -189,42 +225,70 @@ fn regular_hash<'a>(snapshot: &'a Snapshot, path: &str) -> Result<&'a str, Strin
 // workspace. Refuse symlinks/identity substitutions before any simulated save write.
 fn open_save_directory(workspace: &File, before: &Snapshot) -> Result<File, String> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut current = File::from(openat(workspace, PREFIX, flags, Mode::empty()).map_err(|e| e.to_string())?);
+    let mut current =
+        File::from(openat(workspace, PREFIX, flags, Mode::empty()).map_err(|e| e.to_string())?);
     let mut relative = PathBuf::new();
     let check = |file: &File, relative: &Path| -> Result<(), String> {
         let meta = file.metadata().map_err(|e| e.to_string())?;
         if !meta.is_dir() || before.identities.get(relative) != Some(&Identity::from(&meta)) {
-            return Err(format!("Simulated save directory identity differs at {}", relative.display()));
+            return Err(format!(
+                "Simulated save directory identity differs at {}",
+                relative.display()
+            ));
         }
         Ok(())
     };
     check(&current, &relative)?;
     for part in Path::new(SAVE_DIR).components() {
         relative.push(part.as_os_str());
-        current = File::from(openat(&current, part.as_os_str(), flags, Mode::empty()).map_err(|e| e.to_string())?);
+        current = File::from(
+            openat(&current, part.as_os_str(), flags, Mode::empty()).map_err(|e| e.to_string())?,
+        );
         check(&current, &relative)?;
     }
     Ok(current)
 }
 
-fn simulate_newer_saves(workspace: &File, before: &Snapshot, guard: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+fn simulate_newer_saves(
+    workspace: &File,
+    before: &Snapshot,
+    guard: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
     guard()?;
     let directory = open_save_directory(workspace, before)?;
-    let fd = openat(&directory, "demo save.txt", OFlags::WRONLY | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|e| format!("Open generated save for simulated update: {e}"))?;
+    let fd = openat(
+        &directory,
+        "demo save.txt",
+        OFlags::WRONLY | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| format!("Open generated save for simulated update: {e}"))?;
     let mut save = File::from(fd);
     let meta = save.metadata().map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.nlink() != 2 || before.identities.get(Path::new(SAVE)) != Some(&Identity::from(&meta)) {
+    if !meta.is_file()
+        || meta.nlink() != 2
+        || before.identities.get(Path::new(SAVE)) != Some(&Identity::from(&meta))
+    {
         return Err("Simulated save identity differs from the generated copy".into());
     }
     guard()?;
-    save.write_all(b"Newer synthetic save progress after switch\n").and_then(|_| save.sync_all()).map_err(|e| e.to_string())?;
+    save.write_all(b"Newer synthetic save progress after switch\n")
+        .and_then(|_| save.sync_all())
+        .map_err(|e| e.to_string())?;
     guard()?;
     // The new save uses exclusive creation; never overwrite an existing file.
-    let fd = openat(&directory, NEW_SAVE_NAME, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR)
-        .map_err(|e| format!("Create new generated save: {e}"))?;
+    let fd = openat(
+        &directory,
+        NEW_SAVE_NAME,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )
+    .map_err(|e| format!("Create new generated save: {e}"))?;
     let mut new_save = File::from(fd);
-    new_save.write_all(b"New synthetic game session save\n").and_then(|_| new_save.sync_all()).map_err(|e| e.to_string())?;
+    new_save
+        .write_all(b"New synthetic game session save\n")
+        .and_then(|_| new_save.sync_all())
+        .map_err(|e| e.to_string())?;
     directory.sync_all().map_err(|e| e.to_string())?;
     guard()
 }
@@ -232,10 +296,18 @@ fn simulate_newer_saves(workspace: &File, before: &Snapshot, guard: &dyn Fn() ->
 fn non_replacing_move(workspace: &File, from: &str, to: &str) -> Result<(), String> {
     renameat_with(workspace, from, workspace, to, RenameFlags::NOREPLACE)
         .map_err(|e| format!("Non-replacing rollback rename {from} -> {to} failed: {e}"))?;
-    workspace.sync_all().map_err(|e| format!("Rollback namespace sync failed: {e}"))
+    workspace
+        .sync_all()
+        .map_err(|e| format!("Rollback namespace sync failed: {e}"))
 }
 
-fn verify_expected_link(path: &Path, target: &Path, target_meta: &Metadata, original_link: NodeIdentity, uid: u32) -> Result<(), String> {
+fn verify_expected_link(
+    path: &Path,
+    target: &Path,
+    target_meta: &Metadata,
+    original_link: NodeIdentity,
+    uid: u32,
+) -> Result<(), String> {
     verify_link(path, target, target_meta, uid)?;
     if !original_link.matches(&fs::symlink_metadata(path).map_err(|e| e.to_string())?) {
         return Err("Link inode differs from the original fixture link".into());
@@ -243,7 +315,12 @@ fn verify_expected_link(path: &Path, target: &Path, target_meta: &Metadata, orig
     Ok(())
 }
 
-fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String>, uid: u32, stop: RollbackStop) -> Result<RollbackFixtureReport, String> {
+fn rollback_copy(
+    context: &FixtureContext,
+    guard: &dyn Fn() -> Result<(), String>,
+    uid: u32,
+    stop: RollbackStop,
+) -> Result<RollbackFixtureReport, String> {
     let source = context.source();
     let target = context.target();
     let backup = context.source_workspace.join(BACKUP);
@@ -266,7 +343,8 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
     };
     workspace_guard()?;
     let target_meta = ordinary_dir(&target)?;
-    let original_link = NodeIdentity::from(&fs::symlink_metadata(&source).map_err(|e| e.to_string())?);
+    let original_link =
+        NodeIdentity::from(&fs::symlink_metadata(&source).map_err(|e| e.to_string())?);
     let historical_backup = snapshot(&backup, uid)?;
     verify_backup(&backup, &historical, uid)?;
     let before_update = snapshot(&target, uid)?;
@@ -276,8 +354,11 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
         verify_expected_link(&source, &target, &target_meta, original_link, uid)
     };
     active_link_guard()?;
-    if !absent(&staging) || !absent(&retired) || !absent(&journal_dir)
-        || before_update.entries.contains_key(Path::new(NEW_SAVE)) {
+    if !absent(&staging)
+        || !absent(&retired)
+        || !absent(&journal_dir)
+        || before_update.entries.contains_key(Path::new(NEW_SAVE))
+    {
         return Err("Rollback fixture names already occupied".into());
     }
     simulate_newer_saves(&destination_fd, &before_update, &active_link_guard)?;
@@ -285,9 +366,13 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
     let original_save = regular_hash(&historical, SAVE)?;
     let updated_save = regular_hash(&current, SAVE)?;
     let new_save = regular_hash(&current, NEW_SAVE)?;
-    if updated_save == original_save || updated_save != regular_hash(&current, SAVE_ALIAS)?
-        || current.identities.get(Path::new(SAVE)) != current.identities.get(Path::new(SAVE_ALIAS)) {
-        return Err("Simulated update did not preserve the expected hard-linked save change".into());
+    if updated_save == original_save
+        || updated_save != regular_hash(&current, SAVE_ALIAS)?
+        || current.identities.get(Path::new(SAVE)) != current.identities.get(Path::new(SAVE_ALIAS))
+    {
+        return Err(
+            "Simulated update did not preserve the expected hard-linked save change".into(),
+        );
     }
     let summary = compare_entries(&current, &current)?;
     let check = || -> Result<(), String> {
@@ -308,30 +393,54 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
     before_retirement()?;
     let intent = RollbackIntent {
         transaction_id: &switched.transaction_id,
-        source_workspace: WorkspaceEvidence::observe(&context.source_workspace, &context.source_mount)?,
-        destination_workspace: WorkspaceEvidence::observe(&context.destination_workspace, &context.destination_mount)?,
-        original_prefix: &source, historical_backup: &backup, current_target: &target,
-        staging_prefix: &staging, retired_link: &retired,
+        source_workspace: WorkspaceEvidence::observe(
+            &context.source_workspace,
+            &context.source_mount,
+        )?,
+        destination_workspace: WorkspaceEvidence::observe(
+            &context.destination_workspace,
+            &context.destination_mount,
+        )?,
+        original_prefix: &source,
+        historical_backup: &backup,
+        current_target: &target,
+        staging_prefix: &staging,
+        retired_link: &retired,
         historical_backup_identity: NodeIdentity::from(&ordinary_dir(&backup)?),
-        target_identity: NodeIdentity::from(&target_meta), original_link_identity: original_link,
-        historical_manifest: &historical.entries, current_manifest: &current.entries,
+        target_identity: NodeIdentity::from(&target_meta),
+        original_link_identity: original_link,
+        historical_manifest: &historical.entries,
+        current_manifest: &current.entries,
     };
     let mut journal = RollbackJournal::create(&journal_dir, uid)?;
     before_retirement()?;
     journal.append(RollbackStage::RollbackIntentRecorded, &intent, None)?;
-    let report = |journal: &RollbackJournal, observed: RollbackObservation, returned: bool| RollbackFixtureReport {
-        schema_version: 1, fixture_only: true, live_migration_enabled: false, recovery_authorized: false,
-        transaction_id: switched.transaction_id.clone(), rollback_journal_directory: journal_dir.clone(),
-        source_prefix: source.clone(), backup_prefix: backup.clone(), target_prefix: target.clone(),
-        staging_prefix: staging.clone(), retired_link: retired.clone(),
-        last_recorded_stage: journal.last(), observed_state: observed,
-        historical_backup_preserved: true, nvme_copy_preserved: true,
-        current_data_verified_in_return_copy: returned,
-        restored_prefix_verified: observed == RollbackObservation::PrefixRestored,
-        original_save_sha256: original_save.to_owned(), newer_save_sha256: updated_save.to_owned(),
-        new_file_sha256: new_save.to_owned(),
-        restored_save_sha256: (observed == RollbackObservation::PrefixRestored).then(|| updated_save.to_owned()),
-        summary: summary.clone(),
+    let report = |journal: &RollbackJournal, observed: RollbackObservation, returned: bool| {
+        RollbackFixtureReport {
+            schema_version: 1,
+            fixture_only: true,
+            live_migration_enabled: false,
+            recovery_authorized: false,
+            transaction_id: switched.transaction_id.clone(),
+            rollback_journal_directory: journal_dir.clone(),
+            source_prefix: source.clone(),
+            backup_prefix: backup.clone(),
+            target_prefix: target.clone(),
+            staging_prefix: staging.clone(),
+            retired_link: retired.clone(),
+            last_recorded_stage: journal.last(),
+            observed_state: observed,
+            historical_backup_preserved: true,
+            nvme_copy_preserved: true,
+            current_data_verified_in_return_copy: returned,
+            restored_prefix_verified: observed == RollbackObservation::PrefixRestored,
+            original_save_sha256: original_save.to_owned(),
+            newer_save_sha256: updated_save.to_owned(),
+            new_file_sha256: new_save.to_owned(),
+            restored_save_sha256: (observed == RollbackObservation::PrefixRestored)
+                .then(|| updated_save.to_owned()),
+            summary: summary.clone(),
+        }
     };
     before_retirement()?;
     if stop == RollbackStop::AfterIntent {
@@ -353,7 +462,11 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
     if stop == RollbackStop::AfterReturnCopy {
         return Ok(report(&journal, RollbackObservation::LinkActive, true));
     }
-    journal.append(RollbackStage::RetireLinkIntentRecorded, &intent, stage_identity)?;
+    journal.append(
+        RollbackStage::RetireLinkIntentRecorded,
+        &intent,
+        stage_identity,
+    )?;
     before_retirement()?;
     if snapshot(&staging, uid)? != staged {
         return Err("Verified return copy changed after retire intent".into());
@@ -365,7 +478,9 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
         check()?;
         verify_expected_link(&retired, &target, &target_meta, original_link, uid)?;
         if !absent(&source) || snapshot(&staging, uid)? != staged {
-            return Err("Original path occupied or return copy changed after link retirement".into());
+            return Err(
+                "Original path occupied or return copy changed after link retirement".into(),
+            );
         }
         Ok(())
     };
@@ -375,7 +490,11 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
     }
     journal.append(RollbackStage::LinkRetired, &intent, stage_identity)?;
     after_retirement()?;
-    journal.append(RollbackStage::RestoreIntentRecorded, &intent, stage_identity)?;
+    journal.append(
+        RollbackStage::RestoreIntentRecorded,
+        &intent,
+        stage_identity,
+    )?;
     after_retirement()?;
     non_replacing_move(&source_fd, STAGING, PREFIX)?;
     let restored = || -> Result<(), String> {
@@ -400,14 +519,23 @@ fn rollback_copy(context: &FixtureContext, guard: &dyn Fn() -> Result<(), String
 
 /// Exercise complete switch/update/return only with new generated fixtures.
 /// No recovery action on any existing journal or Steam game is permitted.
-pub fn run_rollback_fixture(source_parent: &Path, destination_parent: &Path, stop: RollbackStop) -> Result<RollbackFixtureReport, String> {
-    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| rollback_copy(context, guard, uid, stop))
+pub fn run_rollback_fixture(
+    source_parent: &Path,
+    destination_parent: &Path,
+    stop: RollbackStop,
+) -> Result<RollbackFixtureReport, String> {
+    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| {
+        rollback_copy(context, guard, uid, stop)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{fixture_copy::{create_source_fixture, reserve_workspace}, storage};
+    use crate::{
+        fixture_copy::{create_source_fixture, reserve_workspace},
+        storage,
+    };
 
     fn setup(root: &Path) -> (FixtureContext, u32) {
         let source_parent = root.join("source-parent");
@@ -415,11 +543,15 @@ mod tests {
         fs::create_dir(&source_parent).unwrap();
         fs::create_dir(&destination_parent).unwrap();
         let source_workspace = reserve_workspace(&source_parent, "cacheshift-copy-src.").unwrap();
-        let destination_workspace = reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
+        let destination_workspace =
+            reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
         let mounts = storage::read().unwrap();
         let mount = storage::for_path(&mounts, root).unwrap().clone();
         let context = FixtureContext {
-            source_workspace, destination_workspace, source_mount: mount.clone(), destination_mount: mount,
+            source_workspace,
+            destination_workspace,
+            source_mount: mount.clone(),
+            destination_mount: mount,
         };
         create_source_fixture(&context.source()).unwrap();
         let uid = fs::metadata(&context.source_workspace).unwrap().uid();
@@ -429,11 +561,36 @@ mod tests {
     #[test]
     fn rollback_all_boundaries_preserve_historical_and_newer_data() {
         for (stop, stage, state, count) in [
-            (RollbackStop::AfterIntent, RollbackStage::RollbackIntentRecorded, RollbackObservation::LinkActive, 1),
-            (RollbackStop::AfterReturnCopy, RollbackStage::ReturnCopyVerified, RollbackObservation::LinkActive, 2),
-            (RollbackStop::AfterLinkRetired, RollbackStage::RetireLinkIntentRecorded, RollbackObservation::LinkRetired, 3),
-            (RollbackStop::AfterRestore, RollbackStage::RestoreIntentRecorded, RollbackObservation::PrefixRestored, 5),
-            (RollbackStop::None, RollbackStage::RollbackVerified, RollbackObservation::PrefixRestored, 7),
+            (
+                RollbackStop::AfterIntent,
+                RollbackStage::RollbackIntentRecorded,
+                RollbackObservation::LinkActive,
+                1,
+            ),
+            (
+                RollbackStop::AfterReturnCopy,
+                RollbackStage::ReturnCopyVerified,
+                RollbackObservation::LinkActive,
+                2,
+            ),
+            (
+                RollbackStop::AfterLinkRetired,
+                RollbackStage::RetireLinkIntentRecorded,
+                RollbackObservation::LinkRetired,
+                3,
+            ),
+            (
+                RollbackStop::AfterRestore,
+                RollbackStage::RestoreIntentRecorded,
+                RollbackObservation::PrefixRestored,
+                5,
+            ),
+            (
+                RollbackStop::None,
+                RollbackStage::RollbackVerified,
+                RollbackObservation::PrefixRestored,
+                7,
+            ),
         ] {
             let temp = tempfile::tempdir().unwrap();
             let (context, uid) = setup(temp.path());
@@ -446,19 +603,42 @@ mod tests {
             assert!(!report.live_migration_enabled);
             assert!(report.historical_backup_preserved);
             verify_backup(&report.backup_prefix, &historical, uid).unwrap();
-            assert_eq!(fs::read(report.backup_prefix.join(SAVE)).unwrap(), original_save);
+            assert_eq!(
+                fs::read(report.backup_prefix.join(SAVE)).unwrap(),
+                original_save
+            );
             assert!(absent(&report.backup_prefix.join(NEW_SAVE)));
             let current = snapshot(&report.target_prefix, uid).unwrap();
-            assert_ne!(regular_hash(&current, SAVE).unwrap(), regular_hash(&historical, SAVE).unwrap());
-            assert_eq!(regular_hash(&current, SAVE).unwrap(), report.newer_save_sha256);
-            assert_eq!(regular_hash(&current, NEW_SAVE).unwrap(), report.new_file_sha256);
-            assert_eq!(fs::read_dir(&report.rollback_journal_directory).unwrap().count(), count);
+            assert_ne!(
+                regular_hash(&current, SAVE).unwrap(),
+                regular_hash(&historical, SAVE).unwrap()
+            );
+            assert_eq!(
+                regular_hash(&current, SAVE).unwrap(),
+                report.newer_save_sha256
+            );
+            assert_eq!(
+                regular_hash(&current, NEW_SAVE).unwrap(),
+                report.new_file_sha256
+            );
+            assert_eq!(
+                fs::read_dir(&report.rollback_journal_directory)
+                    .unwrap()
+                    .count(),
+                count
+            );
             if state == RollbackObservation::PrefixRestored {
                 assert!(ordinary_dir(&report.source_prefix).is_ok());
                 assert!(absent(&report.staging_prefix));
                 compare_entries(&current, &snapshot(&report.source_prefix, uid).unwrap()).unwrap();
-                assert_eq!(fs::read_link(&report.retired_link).unwrap(), report.target_prefix);
-                assert_eq!(report.restored_save_sha256.as_ref(), Some(&report.newer_save_sha256));
+                assert_eq!(
+                    fs::read_link(&report.retired_link).unwrap(),
+                    report.target_prefix
+                );
+                assert_eq!(
+                    report.restored_save_sha256.as_ref(),
+                    Some(&report.newer_save_sha256)
+                );
             } else if stop == RollbackStop::AfterIntent {
                 assert!(absent(&report.staging_prefix));
                 assert!(report.source_prefix.is_symlink());
@@ -466,7 +646,10 @@ mod tests {
                 compare_entries(&current, &snapshot(&report.staging_prefix, uid).unwrap()).unwrap();
                 if state == RollbackObservation::LinkRetired {
                     assert!(absent(&report.source_prefix));
-                    assert_eq!(fs::read_link(&report.retired_link).unwrap(), report.target_prefix);
+                    assert_eq!(
+                        fs::read_link(&report.retired_link).unwrap(),
+                        report.target_prefix
+                    );
                 }
             }
         }
@@ -479,7 +662,12 @@ mod tests {
         let historical = snapshot(&context.source(), uid).unwrap();
         let changed = std::cell::Cell::new(false);
         let guard = || {
-            if context.destination_workspace.join("rollback-journal/02-return-copy-verified.json").exists() && !changed.get() {
+            if context
+                .destination_workspace
+                .join("rollback-journal/02-return-copy-verified.json")
+                .exists()
+                && !changed.get()
+            {
                 fs::write(context.target().join(NEW_SAVE), b"more progress").unwrap();
                 changed.set(true);
             }
@@ -498,13 +686,27 @@ mod tests {
         let (context, uid) = setup(temp.path());
         let historical = snapshot(&context.source(), uid).unwrap();
         let retired = context.source_workspace.join(RETIRED_LINK);
-        let guard = || if retired.is_symlink() { Err("simulated post-retirement guard failure".into()) } else { Ok(()) };
+        let guard = || {
+            if retired.is_symlink() {
+                Err("simulated post-retirement guard failure".into())
+            } else {
+                Ok(())
+            }
+        };
         assert!(rollback_copy(&context, &guard, uid, RollbackStop::None).is_err());
         assert!(absent(&context.source()));
         verify_backup(&context.source_workspace.join(BACKUP), &historical, uid).unwrap();
         assert_eq!(fs::read_link(retired).unwrap(), context.target());
-        compare_entries(&snapshot(&context.target(), uid).unwrap(), &snapshot(&context.source_workspace.join(STAGING), uid).unwrap()).unwrap();
-        assert!(absent(&context.destination_workspace.join("rollback-journal/04-link-retired.json")));
+        compare_entries(
+            &snapshot(&context.target(), uid).unwrap(),
+            &snapshot(&context.source_workspace.join(STAGING), uid).unwrap(),
+        )
+        .unwrap();
+        assert!(absent(
+            &context
+                .destination_workspace
+                .join("rollback-journal/04-link-retired.json")
+        ));
     }
 
     #[test]
