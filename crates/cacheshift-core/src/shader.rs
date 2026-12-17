@@ -56,7 +56,13 @@ struct Probe<'a> {
 }
 
 impl Probe<'_> {
-    fn observe(&self, component: &str, provenance: &str, path: Option<PathBuf>, directory: bool) -> ShaderObservation {
+    fn observe(
+        &self,
+        component: &str,
+        provenance: &str,
+        path: Option<PathBuf>,
+        directory: bool,
+    ) -> ShaderObservation {
         let mut out = ShaderObservation {
             component: component.into(),
             provenance: provenance.into(),
@@ -76,7 +82,12 @@ impl Probe<'_> {
         let meta = match fs::symlink_metadata(path) {
             Ok(meta) => meta,
             Err(e) => {
-                out.state = if e.kind() == ErrorKind::NotFound { "not_observed" } else { "unverified" }.into();
+                out.state = if e.kind() == ErrorKind::NotFound {
+                    "not_observed"
+                } else {
+                    "unverified"
+                }
+                .into();
                 return out;
             }
         };
@@ -95,13 +106,21 @@ impl Probe<'_> {
             out.state = "unexpected_type".into();
             return out;
         }
-        out.state = if directory { "directory" } else { "regular_file" }.into();
+        out.state = if directory {
+            "directory"
+        } else {
+            "regular_file"
+        }
+        .into();
         let Some(mount) = mount else {
             out.state = "mount_unverified".into();
             return out;
         };
         if storage::stale_external_mount(&resolved, Some(mount))
-            || !matches!(mount.filesystem.as_str(), "ext2" | "ext3" | "ext4" | "btrfs" | "xfs" | "f2fs")
+            || !matches!(
+                mount.filesystem.as_str(),
+                "ext2" | "ext3" | "ext4" | "btrfs" | "xfs" | "f2fs"
+            )
             || meta.uid() != self.uid
             || resolved == mount.target
             || self.protected.iter().any(|p| p.starts_with(&resolved))
@@ -109,7 +128,10 @@ impl Probe<'_> {
             out.state = "metadata_only_scope_or_storage".into();
             return out;
         }
-        let mut sample = CacheSample { complete: true, ..CacheSample::default() };
+        let mut sample = CacheSample {
+            complete: true,
+            ..CacheSample::default()
+        };
         self.sample(&resolved, mount.id, meta.dev(), 0, &mut sample);
         if !sample.complete {
             out.state = "partial_sample".into();
@@ -148,7 +170,10 @@ impl Probe<'_> {
             } else {
                 out.complete = false;
             }
-            out.newest_file_mtime_unix = Some(out.newest_file_mtime_unix.map_or(meta.mtime(), |t| t.max(meta.mtime())));
+            out.newest_file_mtime_unix = Some(
+                out.newest_file_mtime_unix
+                    .map_or(meta.mtime(), |t| t.max(meta.mtime())),
+            );
         } else if meta.is_dir() && depth < DEPTH_LIMIT {
             match fs::read_dir(path) {
                 Ok(entries) => {
@@ -158,7 +183,9 @@ impl Probe<'_> {
                             break;
                         }
                         match entry {
-                            Ok(entry) => self.sample(&entry.path(), mount_id, device, depth + 1, out),
+                            Ok(entry) => {
+                                self.sample(&entry.path(), mount_id, device, depth + 1, out)
+                            }
                             Err(_) => {
                                 out.entries_examined += 1;
                                 out.omitted_entries += 1;
@@ -179,7 +206,13 @@ impl Probe<'_> {
     }
 }
 
-fn configured_path(probe: &Probe<'_>, settings: &launch::LaunchEvidence, component: &str, path_key: &str, toggle_key: &str) -> ShaderObservation {
+fn configured_path(
+    probe: &Probe<'_>,
+    settings: &launch::LaunchEvidence,
+    component: &str,
+    path_key: &str,
+    toggle_key: &str,
+) -> ShaderObservation {
     let disabled = settings.values.get(toggle_key) == Some(&0);
     let path = settings.paths.get(path_key).cloned();
     let provenance = if disabled {
@@ -196,19 +229,33 @@ fn configured_path(probe: &Probe<'_>, settings: &launch::LaunchEvidence, compone
 
 fn prefix_local(game: &Game, relative: &str) -> Option<PathBuf> {
     // Use the discovered resolved prefix so a legitimate relocated prefix can be observed.
-    game.prefix.resolved_path.as_ref().filter(|_| matches!(game.prefix.state.as_str(), "directory" | "symlink"))
-        .map(|p| p.join("pfx/drive_c/users/steamuser/AppData/Local").join(relative))
+    game.prefix
+        .resolved_path
+        .as_ref()
+        .filter(|_| matches!(game.prefix.state.as_str(), "directory" | "symlink"))
+        .map(|p| {
+            p.join("pfx/drive_c/users/steamuser/AppData/Local")
+                .join(relative)
+        })
 }
 
 /// Inspect one discovered app. No runtime process reads, file creation, or cache invalidation.
-pub fn shader_report(inventory: &Inventory, game: &Game, account: Option<u64>) -> Result<ShaderReport, String> {
+pub fn shader_report(
+    inventory: &Inventory,
+    game: &Game,
+    account: Option<u64>,
+) -> Result<ShaderReport, String> {
     if app_class(game.app_id) != AppClass::UnclassifiedApplication {
         return Err("Known Steam infrastructure is excluded from shader diagnostics".into());
     }
     let uid = preflight::current_uid()?;
     let mounts = storage::read()?;
     let settings = launch::inspect(&game.steam_root, game.app_id, account);
-    let mut protected = vec![game.steam_root.clone(), game.install_dir.clone(), game.prefix.path.clone()];
+    let mut protected = vec![
+        game.steam_root.clone(),
+        game.install_dir.clone(),
+        game.prefix.path.clone(),
+    ];
     protected.extend(inventory.libraries.iter().map(|l| l.path.clone()));
     if let Some(path) = &game.prefix.resolved_path {
         protected.push(path.clone());
@@ -217,26 +264,79 @@ pub fn shader_report(inventory: &Inventory, game: &Game, account: Option<u64>) -
         protected.push(PathBuf::from(home));
     }
     // Protect discovered aliases and the current user's canonical home too.
-    protected.extend(inventory.libraries.iter().filter_map(|l| l.resolved_path.clone()));
+    protected.extend(
+        inventory
+            .libraries
+            .iter()
+            .filter_map(|l| l.resolved_path.clone()),
+    );
     if let Some(home) = env::var_os("HOME").and_then(|p| fs::canonicalize(p).ok()) {
         protected.push(home);
     }
-    let probe = Probe { mounts: &mounts, uid, protected };
+    let probe = Probe {
+        mounts: &mounts,
+        uid,
+        protected,
+    };
     let mut observations = vec![
-        probe.observe("Steam-managed shader cache", "current_library_path", Some(game.steam_shader_cache.path.clone()), true),
-        configured_path(&probe, &settings, "NVIDIA driver cache", launch::NVIDIA_PATH, launch::NVIDIA_ENABLE),
-        configured_path(&probe, &settings, "VKD3D-Proton cache", launch::VKD3D_PATH, launch::VKD3D_PATH),
-        configured_path(&probe, &settings, "DXVK shader cache", launch::DXVK_PATH, launch::DXVK_ENABLE),
-        configured_path(&probe, &settings, "DXVK legacy state cache", launch::DXVK_LEGACY_PATH, launch::DXVK_LEGACY_ENABLE),
-        probe.observe("VKD3D install-directory cache file", "possible_default_or_historical_file", Some(game.install_dir.join("vkd3d-proton.cache")), false),
-        probe.observe("DXVK prefix cache directory", "possible_version_dependent_default", prefix_local(game, "dxvk"), true),
+        probe.observe(
+            "Steam-managed shader cache",
+            "current_library_path",
+            Some(game.steam_shader_cache.path.clone()),
+            true,
+        ),
+        configured_path(
+            &probe,
+            &settings,
+            "NVIDIA driver cache",
+            launch::NVIDIA_PATH,
+            launch::NVIDIA_ENABLE,
+        ),
+        configured_path(
+            &probe,
+            &settings,
+            "VKD3D-Proton cache",
+            launch::VKD3D_PATH,
+            launch::VKD3D_PATH,
+        ),
+        configured_path(
+            &probe,
+            &settings,
+            "DXVK shader cache",
+            launch::DXVK_PATH,
+            launch::DXVK_ENABLE,
+        ),
+        configured_path(
+            &probe,
+            &settings,
+            "DXVK legacy state cache",
+            launch::DXVK_LEGACY_PATH,
+            launch::DXVK_LEGACY_ENABLE,
+        ),
+        probe.observe(
+            "VKD3D install-directory cache file",
+            "possible_default_or_historical_file",
+            Some(game.install_dir.join("vkd3d-proton.cache")),
+            false,
+        ),
+        probe.observe(
+            "DXVK prefix cache directory",
+            "possible_version_dependent_default",
+            prefix_local(game, "dxvk"),
+            true,
+        ),
     ];
     if game.app_id == 2694490 {
         for (label, relative) in [
             ("PoE2 DirectX 12 cache", "Path of Exile 2/ShaderCacheD3D12"),
             ("PoE2 Vulkan cache", "Path of Exile 2/ShaderCacheVulkan"),
         ] {
-            observations.push(probe.observe(label, "built_in_game_profile", prefix_local(game, relative), true));
+            observations.push(probe.observe(
+                label,
+                "built_in_game_profile",
+                prefix_local(game, relative),
+                true,
+            ));
         }
     }
     let mut notes = vec![
@@ -247,7 +347,11 @@ pub fn shader_report(inventory: &Inventory, game: &Game, account: Option<u64>) -
         "Samples count logical file lengths, not allocated bytes or unique inodes; overlapping locations can overlap counts. Partial samples are not totals.".into(),
         "Metadata only; caches may change concurrently. No cache-hit, persistence, storage contention or load-time improvement is proven.".into(),
     ];
-    if inventory.libraries.iter().any(|l| l.availability != crate::LibraryAvailability::Online) {
+    if inventory
+        .libraries
+        .iter()
+        .any(|l| l.availability != crate::LibraryAvailability::Online)
+    {
         notes.push("Offline/unverified registered libraries were not inspected; this report concerns the selected observed installation.".into());
     }
     Ok(ShaderReport {
@@ -272,7 +376,15 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     fn mount(root: &Path) -> Mount {
-        Mount { id: 1, device: "test".into(), target: root.into(), source: "fixture".into(), filesystem: "ext4".into(), rotational: Some(false), writable: true }
+        Mount {
+            id: 1,
+            device: "test".into(),
+            target: root.into(),
+            source: "fixture".into(),
+            filesystem: "ext4".into(),
+            rotational: Some(false),
+            writable: true,
+        }
     }
 
     #[test]
@@ -284,31 +396,70 @@ mod tests {
         fs::write(cache.join("one"), b"12345").unwrap();
         symlink(&root, cache.join("outside")).unwrap();
         let mounts = [mount(&root)];
-        let probe = Probe { mounts: &mounts, uid: fs::metadata(&root).unwrap().uid(), protected: vec![root.clone()] };
+        let probe = Probe {
+            mounts: &mounts,
+            uid: fs::metadata(&root).unwrap().uid(),
+            protected: vec![root.clone()],
+        };
         let observed = probe.observe("test", "fixture", Some(cache.clone()), true);
         let sample = observed.sample.unwrap();
         assert_eq!((sample.regular_files, sample.logical_bytes), (1, 5));
         assert!(!sample.complete);
         assert_eq!(observed.state, "partial_sample");
-        assert_eq!(probe.observe("test", "fixture", Some(root.clone()), true).state, "metadata_only_scope_or_storage");
-        assert_eq!(probe.observe("test", "fixture", Some(root.join("absent")), true).state, "not_observed");
+        assert_eq!(
+            probe
+                .observe("test", "fixture", Some(root.clone()), true)
+                .state,
+            "metadata_only_scope_or_storage"
+        );
+        assert_eq!(
+            probe
+                .observe("test", "fixture", Some(root.join("absent")), true)
+                .state,
+            "not_observed"
+        );
         symlink(&cache, root.join("alias")).unwrap();
-        assert_eq!(probe.observe("test", "fixture", Some(root.join("alias")), true).state, "alias_metadata_only");
+        assert_eq!(
+            probe
+                .observe("test", "fixture", Some(root.join("alias")), true)
+                .state,
+            "alias_metadata_only"
+        );
     }
 
     #[test]
     fn configured_disable_and_unverified_settings_are_distinct() {
         let mounts = [];
-        let probe = Probe { mounts: &mounts, uid: 1000, protected: vec![] };
+        let probe = Probe {
+            mounts: &mounts,
+            uid: 1000,
+            protected: vec![],
+        };
         let mut settings = launch::LaunchEvidence::unavailable("manual review");
-        let observation = configured_path(&probe, &settings, "VKD3D", launch::VKD3D_PATH, launch::VKD3D_PATH);
+        let observation = configured_path(
+            &probe,
+            &settings,
+            "VKD3D",
+            launch::VKD3D_PATH,
+            launch::VKD3D_PATH,
+        );
         assert_eq!(observation.provenance, "launch_settings_unverified");
         settings.parsed = true;
         settings.values.insert(launch::VKD3D_PATH.into(), 0);
-        let observation = configured_path(&probe, &settings, "VKD3D", launch::VKD3D_PATH, launch::VKD3D_PATH);
+        let observation = configured_path(
+            &probe,
+            &settings,
+            "VKD3D",
+            launch::VKD3D_PATH,
+            launch::VKD3D_PATH,
+        );
         assert_eq!(observation.provenance, "literal_disable_setting");
         assert!(observation.path.is_none());
-        let mut sample = CacheSample { complete: true, entries_examined: ENTRY_LIMIT, ..Default::default() };
+        let mut sample = CacheSample {
+            complete: true,
+            entries_examined: ENTRY_LIMIT,
+            ..Default::default()
+        };
         probe.sample(Path::new("/not-inspected"), 1, 0, 0, &mut sample);
         assert!(!sample.complete);
         assert_eq!(sample.entries_examined, ENTRY_LIMIT);
@@ -325,7 +476,11 @@ mod tests {
         let mut nested = mount(&other);
         nested.id = 2;
         let mounts = [mount(&root), nested];
-        let probe = Probe { mounts: &mounts, uid: fs::metadata(&root).unwrap().uid(), protected: vec![root.clone()] };
+        let probe = Probe {
+            mounts: &mounts,
+            uid: fs::metadata(&root).unwrap().uid(),
+            protected: vec![root.clone()],
+        };
         let observed = probe.observe("test", "fixture", Some(cache.clone()), true);
         let sample = observed.sample.unwrap();
         assert_eq!(sample.logical_bytes, 0);
@@ -335,8 +490,17 @@ mod tests {
             deep = deep.join("d");
         }
         fs::create_dir_all(&deep).unwrap();
-        let mut sample = CacheSample { complete: true, ..Default::default() };
-        probe.sample(&deep, 1, fs::metadata(&deep).unwrap().dev(), DEPTH_LIMIT, &mut sample);
+        let mut sample = CacheSample {
+            complete: true,
+            ..Default::default()
+        };
+        probe.sample(
+            &deep,
+            1,
+            fs::metadata(&deep).unwrap().dev(),
+            DEPTH_LIMIT,
+            &mut sample,
+        );
         assert!(!sample.complete);
     }
 }

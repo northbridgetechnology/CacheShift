@@ -413,26 +413,34 @@ pub fn plan(
             .iter()
             .any(|gpu| gpu.vendor == "NVIDIA" && gpu.driver.as_deref() == Some("nvidia"));
         if launch.values.get(launch::NVIDIA_ENABLE) == Some(&0) {
-            steps.push(step("NVIDIA driver cache", "review", "Literal cache disable setting observed; preserve it pending runtime review."));
+            steps.push(step(
+                "NVIDIA driver cache",
+                "review",
+                "Literal cache disable setting observed; preserve it pending runtime review.",
+            ));
         } else {
-        steps.push(graphics_step(
-            "NVIDIA driver cache",
-            launch.paths.get(launch::NVIDIA_PATH),
-            profile,
-            nvidia,
-            &mounts,
-        ));
+            steps.push(graphics_step(
+                "NVIDIA driver cache",
+                launch.paths.get(launch::NVIDIA_PATH),
+                profile,
+                nvidia,
+                &mounts,
+            ));
         }
         if launch.values.get(launch::VKD3D_PATH) == Some(&0) {
-            steps.push(step("VKD3D pipeline cache", "review", "Literal cache disable setting observed; preserve it pending runtime review."));
+            steps.push(step(
+                "VKD3D pipeline cache",
+                "review",
+                "Literal cache disable setting observed; preserve it pending runtime review.",
+            ));
         } else {
-        steps.push(graphics_step(
-            "VKD3D pipeline cache",
-            launch.paths.get(launch::VKD3D_PATH),
-            profile,
-            false,
-            &mounts,
-        ));
+            steps.push(graphics_step(
+                "VKD3D pipeline cache",
+                launch.paths.get(launch::VKD3D_PATH),
+                profile,
+                false,
+                &mounts,
+            ));
         }
         let mut steam_cache = step(
             "Steam-managed shader cache",

@@ -1,12 +1,12 @@
-use cacheshift_core::{shader_report, ShaderReport,
+use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, track_add, track_list,
-    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory,
-    JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport,
-    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
-    RollbackFixtureReport, RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage,
-    SwitchStop, TrackingSummary,
+    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report,
+    track_add, track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport,
+    FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, MoveReview, MoveStatus,
+    Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderReport,
+    SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -368,7 +368,10 @@ fn scan_text(inventory: &Inventory, doctor: bool) {
 }
 
 fn shader_text(report: &ShaderReport) {
-    println!("Shader cache report: {} ({}) | Read-only", report.name, report.app_id);
+    println!(
+        "Shader cache report: {} ({}) | Read-only",
+        report.name, report.app_id
+    );
     println!("Library: {}", report.library.display());
     println!("Launch settings: {}", report.launch_inspection);
     if let Some(account) = report.account {
@@ -383,10 +386,25 @@ fn shader_text(report: &ShaderReport) {
             println!("  Path: {}", path.display());
         }
         if let Some(path) = &item.resolved_path {
-            println!("  Resolved: {} [{}]", path.display(), mount_text(item.mount.as_ref()));
+            println!(
+                "  Resolved: {} [{}]",
+                path.display(),
+                mount_text(item.mount.as_ref())
+            );
         }
         if let Some(sample) = &item.sample {
-            println!("  {}: {} files, {:.2} MiB logical bytes, {} entries examined, {} omitted", if sample.complete { "Observed" } else { "Partial" }, sample.regular_files, sample.logical_bytes as f64 / 1048576.0, sample.entries_examined, sample.omitted_entries);
+            println!(
+                "  {}: {} files, {:.2} MiB logical bytes, {} entries examined, {} omitted",
+                if sample.complete {
+                    "Observed"
+                } else {
+                    "Partial"
+                },
+                sample.regular_files,
+                sample.logical_bytes as f64 / 1048576.0,
+                sample.entries_examined,
+                sample.omitted_entries
+            );
             if let Some(t) = sample.newest_file_mtime_unix {
                 println!("  Newest observed file mtime (Unix seconds): {t}");
             }
@@ -1033,7 +1051,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 game_text(game, true);
             }
         }
-        Command::ShaderReport { app_id, library, account } => {
+        Command::ShaderReport {
+            app_id,
+            library,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             let report = shader_report(&inventory, game, account)?;
             if matches!(cli.format, Format::Json) {

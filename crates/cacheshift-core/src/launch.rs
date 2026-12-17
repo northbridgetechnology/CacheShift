@@ -78,26 +78,28 @@ fn literal_words(raw: &str) -> Result<Vec<String>, String> {
     let mut quote = None;
     let mut started = false;
     for ch in raw.chars() {
-        if (ch.is_control() && ch != '\t') || matches!(
-            ch,
-            '$' | '`'
-                | ';'
-                | '|'
-                | '&'
-                | '<'
-                | '>'
-                | '('
-                | ')'
-                | '\\'
-                | '\n'
-                | '\r'
-                | '*'
-                | '?'
-                | '['
-                | ']'
-                | '~'
-                | '#'
-        ) {
+        if (ch.is_control() && ch != '\t')
+            || matches!(
+                ch,
+                '$' | '`'
+                    | ';'
+                    | '|'
+                    | '&'
+                    | '<'
+                    | '>'
+                    | '('
+                    | ')'
+                    | '\\'
+                    | '\n'
+                    | '\r'
+                    | '*'
+                    | '?'
+                    | '['
+                    | ']'
+                    | '~'
+                    | '#'
+            )
+        {
             return Err("complex launch syntax; manual review required".into());
         }
         match quote {
@@ -160,8 +162,13 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
         }
         if key == VKD3D_PATH && value == "0" {
             settings.values.insert(key.into(), 0);
-        } else if matches!(key, NVIDIA_ENABLE | DXVK_ENABLE | DXVK_LEGACY_ENABLE | NVIDIA_SIZE) {
-            let n: u64 = value.parse().map_err(|_| "unsupported cache control value")?;
+        } else if matches!(
+            key,
+            NVIDIA_ENABLE | DXVK_ENABLE | DXVK_LEGACY_ENABLE | NVIDIA_SIZE
+        ) {
+            let n: u64 = value
+                .parse()
+                .map_err(|_| "unsupported cache control value")?;
             if key != NVIDIA_SIZE && n > 1 {
                 return Err("unsupported cache toggle value".into());
             }
@@ -262,7 +269,10 @@ mod tests {
             paths.paths[NVIDIA_PATH].as_path(),
             Path::new("/home/test/cache with spaces")
         );
-        assert_eq!(paths.paths[VKD3D_PATH].as_path(), Path::new("/home/test/vkd3d"));
+        assert_eq!(
+            paths.paths[VKD3D_PATH].as_path(),
+            Path::new("/home/test/vkd3d")
+        );
     }
 
     #[test]
