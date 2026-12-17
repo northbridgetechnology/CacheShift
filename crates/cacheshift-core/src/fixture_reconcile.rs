@@ -1,5 +1,8 @@
 //! Read-only reconciliation of generated fixture records and observed paths.
 //! There is no recovery executor and no original content digest in v1 intent.
+#[path = "fixture_recovery.rs"]
+mod recovery;
+pub use recovery::{reconcile_recovery_fixture, RecoveryReport, RecoveryStatus};
 use super::{compare_entries, ordinary_dir, same_dir, snapshot, CopySummary, Snapshot};
 use crate::{
     fixture_journal::{self, JournalReport, JournalStage, WorkspaceEvidence},

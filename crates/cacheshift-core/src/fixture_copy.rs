@@ -4,7 +4,7 @@
 mod reconciliation;
 #[path = "fixture_switch.rs"]
 mod switching;
-pub use reconciliation::{reconcile_fixture_journal, ReconciliationReport, ReconciliationStatus};
+pub use reconciliation::{reconcile_fixture_journal, reconcile_recovery_fixture, RecoveryReport, RecoveryStatus, ReconciliationReport, ReconciliationStatus};
 pub use switching::{
     run_rollback_fixture, run_switch_fixture, RollbackFixtureReport, RollbackObservation,
     RollbackStage, RollbackStop, SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,
@@ -55,7 +55,8 @@ pub struct CopyFixtureReport {
     pub deferred: Vec<&'static str>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 enum Payload {
     Directory,
     Regular {
@@ -69,7 +70,8 @@ enum Payload {
     },
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     payload: Payload,
     mode: u32,

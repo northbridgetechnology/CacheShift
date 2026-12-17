@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.4c disposable current-data rollback preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.4d read-only switch and rollback reconciliation preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -63,6 +63,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Read-only fixture journal reconciliation | Implemented in M3.4a; no write authorization |
 | Disposable backup rename and prefix switch | Implemented in M3.4b; new synthetic workspaces only |
 | Disposable current-data rollback | Implemented in M3.4c; new synthetic round trip only |
+| Read-only switch and rollback reconciliation | Implemented in M3.4d; retained generated fixture journals only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -200,6 +201,17 @@ cacheshift rollback-fixture --source-parent /path/to/hdd-parent \
 ```
 
 M3.4c creates and switches a new synthetic fixture, simulates a changed existing save and a newly created save, verifies the return copy of current data, retains the original backup and updated destination, retires the old link without replacement and restores an ordinary source prefix. The round-trip journal records separate namespace boundaries, with controlled interruption checkpoints. This does not recover a prior transaction or authorize live migration. See [disposable current-data rollback](docs/ROLLBACK-FIXTURE.md).
+
+The M3.4c ext4-to-Btrfs and back round-trip test on CachyOS passed all 45 automated tests and all five controlled rollback scenarios. The completed and post-restore cases reported identical newer and restored save SHA-256 values, distinct from the historical save. The local Clippy invocation contained a lint-name typo; strict Clippy passed in CI.
+
+### Read-only switch and rollback reconciliation
+
+```sh
+cacheshift recovery-reconcile --journal /path/to/nvme-parent/cacheshift-copy-dst.ABC123/rollback-journal \
+  --source-parent /path/to/hdd-parent --destination-parent /path/to/nvme-parent
+```
+
+M3.4d reads retained generated switch or rollback journals, corroborates the copy/switch/rollback intents, validates observed manifest and namespace evidence, and distinguishes matching completion, interrupted boundaries and conflicts. It never resumes a transaction. See [reconciliation scope and test matrix](docs/RECOVERY-RECONCILIATION.md).
 
 ## Safety and privacy
 

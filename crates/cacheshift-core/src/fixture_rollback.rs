@@ -12,7 +12,7 @@ use crate::{
     fixture_journal::{self, WorkspaceEvidence},
 };
 use rustix::fs::{openat, renameat_with, Mode, OFlags, RenameFlags};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, DirBuilder, File, Metadata},
@@ -38,7 +38,7 @@ pub enum RollbackStop {
     AfterRestore,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RollbackStage {
     RollbackIntentRecorded,
@@ -51,7 +51,7 @@ pub enum RollbackStage {
 }
 
 impl RollbackStage {
-    const ALL: [Self; 7] = [
+    pub(in crate::fixture_copy) const ALL: [Self; 7] = [
         Self::RollbackIntentRecorded,
         Self::ReturnCopyVerified,
         Self::RetireLinkIntentRecorded,
@@ -60,7 +60,7 @@ impl RollbackStage {
         Self::PrefixRestored,
         Self::RollbackVerified,
     ];
-    fn filename(self) -> &'static str {
+    pub(in crate::fixture_copy) fn filename(self) -> &'static str {
         match self {
             Self::RollbackIntentRecorded => "01-rollback-intent.json",
             Self::ReturnCopyVerified => "02-return-copy-verified.json",
@@ -315,7 +315,7 @@ fn verify_expected_link(
     Ok(())
 }
 
-fn rollback_copy(
+pub(in crate::fixture_copy) fn rollback_copy(
     context: &FixtureContext,
     guard: &dyn Fn() -> Result<(), String>,
     uid: u32,

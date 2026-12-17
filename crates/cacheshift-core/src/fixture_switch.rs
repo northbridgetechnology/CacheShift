@@ -1,6 +1,6 @@
 //! M3.4b: only freshly generated disposable workspaces may be switched.
 #[path = "fixture_rollback.rs"]
-mod rollback;
+pub(super) mod rollback;
 use super::{
     absent, compare_entries, journaled_copy, ordinary_dir, snapshot, with_fixture_workspaces,
     CopySummary, Entry, FixtureContext, Snapshot,
@@ -10,7 +10,7 @@ pub use rollback::{
     run_rollback_fixture, RollbackFixtureReport, RollbackObservation, RollbackStage, RollbackStop,
 };
 use rustix::fs::{open, renameat_with, symlinkat, Mode, OFlags, RenameFlags};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, DirBuilder, File, Metadata},
@@ -29,7 +29,7 @@ pub enum SwitchStop {
     AfterLink,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SwitchStage {
     SwitchIntentRecorded,
@@ -40,14 +40,14 @@ pub enum SwitchStage {
 }
 
 impl SwitchStage {
-    const ALL: [Self; 5] = [
+    pub(in crate::fixture_copy) const ALL: [Self; 5] = [
         Self::SwitchIntentRecorded,
         Self::BackupRenamed,
         Self::LinkIntentRecorded,
         Self::LinkInstalled,
         Self::SwitchVerified,
     ];
-    fn filename(self) -> &'static str {
+    pub(in crate::fixture_copy) fn filename(self) -> &'static str {
         match self {
             Self::SwitchIntentRecorded => "01-switch-intent.json",
             Self::BackupRenamed => "02-backup-renamed.json",
@@ -227,7 +227,7 @@ fn verify_backup(backup: &Path, original: &Snapshot, uid: u32) -> Result<(), Str
     Ok(())
 }
 
-fn verify_link(
+pub(super) fn verify_link(
     source: &Path,
     target: &Path,
     target_meta: &Metadata,
@@ -252,7 +252,7 @@ fn verify_link(
     Ok(())
 }
 
-fn switch_copy(
+pub(in crate::fixture_copy) fn switch_copy(
     context: &FixtureContext,
     guard: &dyn Fn() -> Result<(), String>,
     uid: u32,

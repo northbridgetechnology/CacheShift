@@ -1,8 +1,8 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
+    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture,
     run_copy_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan,
     CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, Plan,
-    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
     RollbackFixtureReport, RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage,
     SwitchStop,
 };
@@ -172,6 +172,15 @@ enum Command {
     },
     /// Compare a generated fixture journal with observed source and copy state; read-only.
     JournalReconcile {
+        #[arg(long)]
+        journal: PathBuf,
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        destination_parent: PathBuf,
+    },
+    /// Read-only reconciliation of retained synthetic switch or rollback journals.
+    RecoveryReconcile {
         #[arg(long)]
         journal: PathBuf,
         #[arg(long)]
@@ -638,6 +647,24 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
+    if let Command::RecoveryReconcile { journal, source_parent, destination_parent } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("recovery-reconcile does not accept --steam-root or use Steam discovery".into());
+        }
+        let report = reconcile_recovery_fixture(journal, source_parent, destination_parent)?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            println!("Disposable recovery reconciliation: {:?}", report.status);
+            println!("Transaction: {}", report.transaction_id);
+            println!("Recorded stage: {}", report.recorded_stage);
+            println!("Observed state: {}", report.observed_state);
+            println!("Observation: {}", report.detail);
+            println!("Read-only fixture observation; no recovery authorization or live migration.");
+        }
+        return Ok(if report.status == RecoveryStatus::Completed { ExitCode::SUCCESS } else { ExitCode::from(2) });
+    }
+
     if let Command::SwitchFixture {
         source_parent,
         destination_parent,
@@ -704,6 +731,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }
         | Command::JournalReconcile { .. }
+        | Command::RecoveryReconcile { .. }
         | Command::SwitchFixture { .. }
         | Command::RollbackFixture { .. } => {
             unreachable!("fixture commands handled before Steam discovery")

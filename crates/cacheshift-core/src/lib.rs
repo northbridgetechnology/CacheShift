@@ -10,9 +10,9 @@ mod storage;
 
 pub use discovery::{scan, CachePresence, Game, Gpu, Inventory, Library, LibraryAvailability};
 pub use fixture_copy::{
-    reconcile_fixture_journal, run_copy_fixture, run_rollback_fixture, run_switch_fixture,
+    reconcile_fixture_journal, reconcile_recovery_fixture, run_copy_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, CopyFixtureReport, CopySummary, ReconciliationReport,
-    ReconciliationStatus, RollbackFixtureReport, RollbackObservation, RollbackStage, RollbackStop,
+    ReconciliationStatus, RecoveryReport, RecoveryStatus, RollbackFixtureReport, RollbackObservation, RollbackStage, RollbackStop,
     SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,
 };
 pub use fixture_journal::{
