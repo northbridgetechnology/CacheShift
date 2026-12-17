@@ -1,7 +1,7 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, run_copy_fixture, run_transaction_fixture,
+    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal, run_copy_fixture, run_transaction_fixture,
     scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library,
-    Plan, PreflightReport, PreflightStatus, Profile,
+    Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -126,6 +126,15 @@ enum Command {
     JournalInspect {
         #[arg(long)]
         journal: PathBuf,
+    },
+    /// Compare a generated fixture journal with observed source and copy state; read-only.
+    JournalReconcile {
+        #[arg(long)]
+        journal: PathBuf,
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        destination_parent: PathBuf,
     },
     Doctor,
 }
@@ -387,6 +396,19 @@ fn journal_text(report: &JournalReport) {
     println!("Both generated workspaces retained.");
 }
 
+fn reconciliation_text(report: &ReconciliationReport) {
+    println!("Disposable fixture reconciliation: {:?}", report.status);
+    println!("Transaction: {}", report.journal.intent.transaction_id);
+    println!("Recorded stage: {:?}", report.journal.last_recorded_stage);
+    println!("Observation: {}", report.detail);
+    if let Some(summary) = &report.observed_summary {
+        println!("Observed matching copy: {} files, {} directories, {} symlinks, {} hard-link groups, {} logical bytes",
+            summary.regular_files, summary.directories, summary.symlinks, summary.hard_link_groups, summary.logical_regular_bytes);
+    }
+    println!("Historical source content not proven. No recovery authorization or live migration.");
+    println!("Read-only observation; no files intentionally written, moved, or removed.");
+}
+
 fn select_game<'a>(
     inventory: &'a Inventory,
     app_id: u32,
@@ -469,6 +491,23 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
+    if let Command::JournalReconcile { journal, source_parent, destination_parent } = &cli.command {
+        if cli.steam_root.is_some() {
+            return Err("journal-reconcile does not accept --steam-root or use Steam discovery".into());
+        }
+        let report = reconcile_fixture_journal(journal, source_parent, destination_parent)?;
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            reconciliation_text(&report);
+        }
+        return Ok(if report.status == ReconciliationStatus::MatchingCopyRecorded {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
+    }
+
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -481,7 +520,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
         Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
-        | Command::JournalInspect { .. } => {
+        | Command::JournalInspect { .. } | Command::JournalReconcile { .. } => {
             unreachable!("fixture commands handled before Steam discovery")
         }
         Command::Scan | Command::Doctor => {

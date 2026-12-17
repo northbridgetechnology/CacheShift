@@ -41,3 +41,7 @@ Exit 0 means the complete sequence is recorded, exit 2 means an incomplete seque
 ## Remaining gates
 
 A journal is not a live migration authorization. No symlink switch, backup rename, deletion, resume, rollback, runtime clearance or Steam configuration operation exists. Actual mount/identity reconciliation after a crash, descriptor-relative race-resistant operations, file/metadata fidelity beyond the copy fixture's observed fields, real crash/reboot tests and safe current-state rollback are required before a real prefix migration. Keep all workspaces until explicit cleanup.
+
+## Subsequent development
+
+All three controlled boundary scenarios and 31 automated tests passed on CachyOS using ext4 HDD and Btrfs NVMe fixture parents. M3.4a adds the separate read-only [journal-reconcile](RECONCILIATION-FIXTURE.md) command. The journal inspector retains its recorded-state-only behavior. No actual crash or recovery has been validated.

@@ -1,5 +1,9 @@
 //! M3.2: copy and verify only generated disposable fixtures.
 //! This is not a live-prefix executor. Path-based observation has race limits.
+#[path = "fixture_reconcile.rs"]
+mod reconciliation;
+pub use reconciliation::{reconcile_fixture_journal, ReconciliationReport, ReconciliationStatus};
+
 use crate::{
     fixture_journal::{
         self, FixtureIntent, FixtureStop, Journal, JournalReport, JournalStage, WorkspaceEvidence,
@@ -137,6 +141,9 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
     let mut identities = BTreeMap::new();
     let mut groups = HashMap::<(u64, u64), Vec<PathBuf>>::new();
     let mut queue = vec![PathBuf::new()];
+    let mut scanned_bytes = 0u64;
+    // This copier is intentionally limited to small synthetic fixtures. Refuse
+    // an expanded or substituted tree rather than hash arbitrary large data.
     while let Some(relative) = queue.pop() {
         let path = root.join(&relative);
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -154,11 +161,18 @@ fn snapshot(root: &Path, uid: u32) -> Result<Snapshot, String> {
             }
             for child in fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))? {
                 queue.push(relative.join(child.map_err(|e| e.to_string())?.file_name()));
+                if entries.len() + queue.len() >= 64 {
+                    return Err("Synthetic fixture exceeds 64 entry inspection limit".into());
+                }
             }
             Payload::Directory
         } else if kind.is_file() {
             if meta.mode() & 0o400 == 0 {
                 return Err(format!("File is not owner-readable: {}", path.display()));
+            }
+            scanned_bytes = scanned_bytes.checked_add(meta.len()).ok_or("Fixture size overflow")?;
+            if scanned_bytes > 4 * 1024 * 1024 {
+                return Err("Synthetic fixture exceeds 4 MiB logical byte inspection limit".into());
             }
             let sha256 = hash_file(&path)?;
             let check = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;

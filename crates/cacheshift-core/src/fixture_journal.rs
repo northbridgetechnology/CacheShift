@@ -84,7 +84,7 @@ struct Record {
     summary: Option<CopySummary>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct JournalReport {
     pub schema_version: u32,
     pub fixture_only: bool,
@@ -176,7 +176,7 @@ fn validate_intent(intent: &FixtureIntent, directory: &Path, uid: u32) -> Result
 
 // Inspect only the three fixed record names. Recorded paths are evidence,
 // never interpreted as instructions for a filesystem operation.
-fn inspect(directory: &Path, uid: u32) -> Result<JournalReport, String> {
+pub(crate) fn inspect(directory: &Path, uid: u32) -> Result<JournalReport, String> {
     let parent = directory.parent().ok_or("Journal workspace missing")?;
     private_dir(parent, uid)?;
     private_dir(directory, uid)?;

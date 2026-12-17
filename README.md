@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.3 disposable transaction journal preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.4a disposable fixture reconciliation preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -60,6 +60,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Read-only candidate prefix preflight | Implemented in M3.1; no write authorization |
 | Verified disposable-fixture copy | Implemented in M3.2; generated fixtures only, never live game data |
 | Disposable transaction journal and recorded-state inspection | Implemented in M3.3; synthetic data only |
+| Read-only fixture journal reconciliation | Implemented in M3.4a; no write authorization |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -163,6 +164,18 @@ cacheshift journal-inspect --journal /path/to/generated-destination/journal
 ```
 
 The journal records intent, copy start and verified copy in separate synchronized records; controlled interruption checkpoints leave incomplete records for examination. The inspector reports historical recorded state only, with no reconciliation or recovery action. See [transaction fixture and interruption tests](docs/TRANSACTION-FIXTURE.md).
+
+On CachyOS, all 31 M3.3 automated tests and strict checks passed, and the ext4-to-Btrfs normal/after-intent/after-copy tests recorded exactly the expected verification/intent/start stages with exit codes 0/2/2. These were controlled interruptions, not power-loss tests.
+
+### Read-only fixture reconciliation
+
+```sh
+cacheshift journal-reconcile --journal /path/to/generated-destination/journal \
+  --source-parent /path/to/hdd-parent \
+  --destination-parent /path/to/ssd-parent
+```
+
+M3.4a observes the recorded fixture workspaces and the current source/copy snapshots after checking their identities and mounts. It distinguishes a matching but unrecorded copy, a recorded matching copy, a missing copy, and conflicts. This is not historical data authentication or permission to recover. See [fixture reconciliation](docs/RECONCILIATION-FIXTURE.md).
 
 ## Safety and privacy
 
