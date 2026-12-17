@@ -1,5 +1,5 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
+    app_class, capture_move_baseline, review_library_move, MoveStatus, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
     reconcile_recovery_fixture, run_copy_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport,
     JournalStage, Library, Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport,
@@ -120,6 +120,13 @@ enum Command {
         app_id: u32,
         #[arg(long)]
         library: Option<PathBuf>,
+    },
+    /// Export a read-only JSON snapshot for reviewing later Steam library moves.
+    MoveSnapshot { app_id: u32 },
+    /// Compare a prior app snapshot against fresh discovery; no rebind or writes.
+    MoveReview {
+        #[arg(long)]
+        snapshot: PathBuf,
     },
     /// Generate a read-only optimization preview.
     Plan {
@@ -728,6 +735,38 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
+    if let Command::MoveSnapshot { app_id } = &cli.command {
+        let baseline = capture_move_baseline(cli.steam_root.as_deref(), *app_id)?;
+        // A snapshot is always JSON so that stdout can be redirected to a user-selected file.
+        json(&baseline)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::MoveReview { snapshot } = &cli.command {
+        let review = review_library_move(cli.steam_root.as_deref(), snapshot)?;
+        if matches!(cli.format, Format::Json) {
+            json(&review)?;
+        } else {
+            println!("Steam library move review: {:?}", review.status);
+            println!("AppID: {}", review.app_id);
+            println!("Previous library: {}", review.previous_library.display());
+            println!("Current library: {}", review.current_library.as_deref().map_or_else(|| "unverified".into(), |p| p.display().to_string()));
+            println!("Prefix continuity: {:?}", review.prefix_continuity);
+            for (label, path) in [
+                ("Prior resolved prefix", &review.previous_resolved_prefix),
+                ("Current resolved prefix", &review.current_resolved_prefix),
+                ("Prior Steam shader-cache path", &review.previous_shader_cache),
+                ("Current Steam shader-cache path", &review.current_shader_cache),
+            ] {
+                println!("{label}: {}", path.as_deref().map_or_else(|| "unverified".into(), |p| p.display().to_string()));
+            }
+            println!("Current prefix on non-rotational storage: {:?}", review.current_prefix_fast);
+            println!("Original library prefix state: {}", review.previous_library_prefix_state.as_deref().unwrap_or("unverified"));
+            for item in &review.detail { println!(" - {item}"); }
+            println!("No rebind authorization, live migration or Steam writes.");
+        }
+        return Ok(if review.status == MoveStatus::Unchanged { ExitCode::SUCCESS } else { ExitCode::from(2) });
+    }
+
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -738,7 +777,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
     }
     match cli.command {
-        Command::CopyFixture { .. }
+        Command::MoveSnapshot { .. }
+        | Command::MoveReview { .. }
+        | Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }
         | Command::JournalReconcile { .. }

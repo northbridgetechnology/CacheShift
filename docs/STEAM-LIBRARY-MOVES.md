@@ -41,4 +41,21 @@ The existing preview scopes proposed target paths to the current library and App
 | Stable private cache path and account-scoped launch options | Preserve unless independently approved change |
 | Rollback after a confirmed move and newer saves | Fresh current-data plan at verified current install; retain original historical backup |
 
-Use generated fixtures for identity/state transitions, then test Steam's actual move workflow on disposable game data and supported storage combinations before permitting live actions. No live move reconciliation, persistent managed index, or rebind write is implemented by the existing read-only planner/fixture pipeline.
+Use generated fixtures for identity/state transitions, then test Steam's actual move workflow on disposable game data and supported storage combinations before permitting live actions. No live move reconciliation, persistent managed index, or rebind write is implemented; M4.1 adds only the read-only location review below.
+
+## M4.1: read-only location snapshot and review
+
+Export a single-app JSON observation to a private user-selected file and review it after a later scan:
+
+```sh
+umask 077
+cacheshift move-snapshot 2694490 > "$HOME/poe2-move-baseline.json"
+# After Steam's own Move Install finishes and Steam is idle:
+cacheshift move-review --snapshot "$HOME/poe2-move-baseline.json"
+```
+
+The snapshot command always writes JSON to stdout, not a managed state directory. Use a new filename to avoid overwriting an older observation. Snapshots contain local installation paths and filesystem/inode evidence; do not publish an unredacted file. The review re-observes a single explicitly selected/detected native Steam root and its registered libraries twice. It compares root/library identities, unique observed manifests, ordinary installation paths, old-folder absence, observed prefix target identity, and Steam shader-cache locations. Offline libraries are reported, not opened. A new registered library can appear after capture.
+
+Statuses: `Unchanged` means the observed library binding remains the same (not proof of unchanged content); `MoveCandidate` means the old registered library was observed with absent former manifest/install and a unique new ordinary install was observed; `Ambiguous` means multiple valid observed manifests; `Unverified` means evidence was missing, unstable or conflicting. Exit 0 means unchanged, 2 means review required (including a move candidate), 1 means operational/invalid snapshot error.
+
+Prefix continuity is reported separately: same observed resolved directory identity, different observed directory, missing, or unverified. It is not evidence of the current save content, cache hits, runtime routing, or Steam's precise Move Install behavior. A missing old mount, changed identity or a discovery warning prevents a positive move classification; offline unrelated libraries may still hide duplicates. Mount IDs may change after reboot. A baseline is user-provided unauthenticated evidence: it is not a stable managed identity, adoption, rebind transaction, or backup index. No repairs, launch-option changes, runtime exclusion, or persistent managed records are enabled by this preview.

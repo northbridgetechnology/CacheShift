@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.4d read-only switch and rollback reconciliation preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M4.1 read-only Steam library move review preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -64,6 +64,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Disposable backup rename and prefix switch | Implemented in M3.4b; new synthetic workspaces only |
 | Disposable current-data rollback | Implemented in M3.4c; new synthetic round trip only |
 | Read-only switch and rollback reconciliation | Implemented in M3.4d; retained generated fixture journals only |
+| Steam library move location review | Implemented in M4.1; user-exported observational baseline only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -213,9 +214,19 @@ cacheshift recovery-reconcile --journal /path/to/nvme-parent/cacheshift-copy-dst
 
 M3.4d reads retained generated switch or rollback journals, corroborates the copy/switch/rollback intents, validates observed manifest and namespace evidence, and distinguishes matching completion, interrupted boundaries and conflicts. It never resumes a transaction. See [reconciliation scope and test matrix](docs/RECOVERY-RECONCILIATION.md).
 
-### Moving an optimized game to a new Steam library (planned)
+### Reviewing a Steam library move
 
-When a user later moves a game from HDD to SSD through Steam, CacheShift should rediscover the new installation, preserve existing managed data and historical backups, detect divergent or missing prefixes, and re-evaluate whether optimization is still useful. It will not automatically move game assets, recreate links or overwrite saves. This is a design requirement, not a currently implemented managed-game rebind feature; see [Steam library move handling](docs/STEAM-LIBRARY-MOVES.md).
+When a user later moves a game from HDD to SSD through Steam, CacheShift should rediscover the new installation, preserve existing managed data and historical backups, detect divergent or missing prefixes, and re-evaluate whether optimization is still useful. It will not automatically move game assets, recreate links or overwrite saves. M4.1 adds a read-only, single-app observation:
+
+```sh
+umask 077
+cacheshift move-snapshot 2694490 > "$HOME/poe2-move-baseline.json"
+cacheshift move-review --snapshot "$HOME/poe2-move-baseline.json"
+```
+
+Export the baseline before moving and review after Steam finishes. Use a new filename and keep the snapshot private. Exit 0 means unchanged library binding; 2 means move candidate, ambiguity or unverified evidence; 1 means invalid input/operational error. A move candidate is not proof of data lineage. No managed identity, rebind or repair is performed. See [Steam library move handling](docs/STEAM-LIBRARY-MOVES.md).
+
+The M3.4d CachyOS validation passed all 50 tests, strict Clippy, formatting and all nine retained ext4/Btrfs switch and rollback reconciliation scenarios. Both completed outcomes returned 0 and all seven controlled interruptions returned 2. No recovery writes were performed.
 
 ## Safety and privacy
 

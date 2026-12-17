@@ -4,6 +4,7 @@ mod fixture_copy;
 mod fixture_journal;
 mod keyvalues;
 mod launch;
+mod library_move;
 mod planner;
 mod preflight;
 mod storage;
@@ -20,6 +21,7 @@ pub use fixture_journal::{
     inspect_fixture_journal, FixtureIntent, FixtureStop, JournalReport, JournalStage,
     WorkspaceEvidence,
 };
+pub use library_move::{capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus, PrefixContinuity};
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
 pub use preflight::{preflight, Check, CheckState, PreflightReport, PreflightStatus, TreeSummary};
 pub use storage::Mount;
