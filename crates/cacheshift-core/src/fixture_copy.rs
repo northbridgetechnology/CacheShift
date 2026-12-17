@@ -4,7 +4,10 @@
 mod reconciliation;
 #[path = "fixture_switch.rs"]
 mod switching;
-pub use reconciliation::{reconcile_fixture_journal, reconcile_recovery_fixture, RecoveryReport, RecoveryStatus, ReconciliationReport, ReconciliationStatus};
+pub use reconciliation::{
+    reconcile_fixture_journal, reconcile_recovery_fixture, ReconciliationReport,
+    ReconciliationStatus, RecoveryReport, RecoveryStatus,
+};
 pub use switching::{
     run_rollback_fixture, run_switch_fixture, RollbackFixtureReport, RollbackObservation,
     RollbackStage, RollbackStop, SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,

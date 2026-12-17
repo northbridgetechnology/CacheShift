@@ -1,10 +1,10 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture,
-    run_copy_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan,
-    CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, Plan,
-    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
-    RollbackFixtureReport, RollbackStage, RollbackStop, SwitchFixtureReport, SwitchStage,
-    SwitchStop,
+    app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
+    reconcile_recovery_fixture, run_copy_fixture, run_rollback_fixture, run_switch_fixture,
+    run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport,
+    JournalStage, Library, Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport,
+    ReconciliationStatus, RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop,
+    SwitchFixtureReport, SwitchStage, SwitchStop,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -647,9 +647,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
-    if let Command::RecoveryReconcile { journal, source_parent, destination_parent } = &cli.command {
+    if let Command::RecoveryReconcile {
+        journal,
+        source_parent,
+        destination_parent,
+    } = &cli.command
+    {
         if cli.steam_root.is_some() {
-            return Err("recovery-reconcile does not accept --steam-root or use Steam discovery".into());
+            return Err(
+                "recovery-reconcile does not accept --steam-root or use Steam discovery".into(),
+            );
         }
         let report = reconcile_recovery_fixture(journal, source_parent, destination_parent)?;
         if matches!(cli.format, Format::Json) {
@@ -662,7 +669,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("Observation: {}", report.detail);
             println!("Read-only fixture observation; no recovery authorization or live migration.");
         }
-        return Ok(if report.status == RecoveryStatus::Completed { ExitCode::SUCCESS } else { ExitCode::from(2) });
+        return Ok(if report.status == RecoveryStatus::Completed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
     }
 
     if let Command::SwitchFixture {

@@ -117,7 +117,10 @@ pub(crate) fn sync_path(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Sync failed at {}: {e}", path.display()))
 }
 
-pub(crate) fn read_record<T: serde::de::DeserializeOwned>(path: &Path, uid: u32) -> Result<Option<T>, String> {
+pub(crate) fn read_record<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    uid: u32,
+) -> Result<Option<T>, String> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -131,13 +134,26 @@ pub(crate) fn read_record<T: serde::de::DeserializeOwned>(path: &Path, uid: u32)
     {
         return Err(format!("Unsafe journal record: {}", path.display()));
     }
-    let file = File::from(rustix::fs::open(
-        path,
-        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC,
-        rustix::fs::Mode::empty(),
-    ).map_err(|e| e.to_string())?);
+    let file = File::from(
+        rustix::fs::open(
+            path,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::NONBLOCK
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(|e| e.to_string())?,
+    );
     let opened = file.metadata().map_err(|e| e.to_string())?;
-    if opened.dev() != meta.dev() || opened.ino() != meta.ino() || !opened.is_file() || opened.uid() != uid || opened.mode() & 0o7777 != 0o600 || opened.nlink() != 1 || opened.len() > MAX_RECORD {
+    if opened.dev() != meta.dev()
+        || opened.ino() != meta.ino()
+        || !opened.is_file()
+        || opened.uid() != uid
+        || opened.mode() & 0o7777 != 0o600
+        || opened.nlink() != 1
+        || opened.len() > MAX_RECORD
+    {
         return Err("Journal record identity changed during open".into());
     }
     let mut bytes = Vec::new();
