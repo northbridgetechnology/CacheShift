@@ -168,7 +168,10 @@ impl Probe<'_> {
         self.sample(&resolved, mount.id, meta.dev(), 0, &mut sample);
         // A changing or replaced root makes the sample partial. This is not a
         // consistency snapshot: nested changes can still escape this check.
-        if fs::symlink_metadata(&resolved).ok().map(|m| EntryStamp::from_meta(&m)) != sample.root_stamp
+        if fs::symlink_metadata(&resolved)
+            .ok()
+            .map(|m| EntryStamp::from_meta(&m))
+            != sample.root_stamp
             || fs::canonicalize(&resolved).ok().as_ref() != Some(&resolved)
         {
             sample.complete = false;

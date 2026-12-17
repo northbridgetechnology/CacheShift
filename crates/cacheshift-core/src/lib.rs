@@ -33,7 +33,9 @@ pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
 pub use preflight::{preflight, Check, CheckState, PreflightReport, PreflightStatus, TreeSummary};
 pub use shader::{shader_report, CacheSample, ShaderObservation, ShaderReport};
 pub use shader_runtime::{shader_runtime, RuntimeSetting, ShaderRuntimeReport};
-pub use shader_snapshot::{shader_compare, shader_snapshot, CacheDelta, ShaderComparison, ShaderSnapshot};
+pub use shader_snapshot::{
+    shader_compare, shader_snapshot, CacheDelta, ShaderComparison, ShaderSnapshot,
+};
 pub use storage::Mount;
 pub use tracking::{
     track_add, track_list, track_rebind, track_rebind_with_offline_ack, track_review,

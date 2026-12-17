@@ -1,13 +1,13 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_report, shader_compare, shader_snapshot, ShaderComparison,
-    shader_runtime, track_add, track_list, track_rebind_with_offline_ack, track_review,
-    CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library,
-    MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport,
-    ReconciliationStatus, RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop,
-    ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
-    TrackingSummary,
+    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_compare,
+    shader_report, shader_runtime, shader_snapshot, track_add, track_list,
+    track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game, Inventory,
+    JournalReport, JournalStage, Library, MoveReview, MoveStatus, Plan, PreflightReport,
+    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
+    RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison, ShaderReport,
+    ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -474,19 +474,42 @@ fn shader_runtime_text(report: &ShaderRuntimeReport) {
     }
 }
 fn shader_compare_text(report: &ShaderComparison) {
-    println!("Shader-cache comparison: {} ({}) | Read-only", report.name, report.app_id);
+    println!(
+        "Shader-cache comparison: {} ({}) | Read-only",
+        report.name, report.app_id
+    );
     println!("Library: {}", report.library.display());
-    println!("Observation times (Unix seconds): {} -> {}", report.before_unix_seconds, report.after_unix_seconds);
-    println!("Literal cache controls changed: {}", report.literal_controls_changed);
+    println!(
+        "Observation times (Unix seconds): {} -> {}",
+        report.before_unix_seconds, report.after_unix_seconds
+    );
+    println!(
+        "Literal cache controls changed: {}",
+        report.literal_controls_changed
+    );
     for item in &report.observations {
-        println!("\n{}: {} ({} -> {})", item.component, item.status, item.before_state, item.after_state);
+        println!(
+            "\n{}: {} ({} -> {})",
+            item.component, item.status, item.before_state, item.after_state
+        );
         if let Some(path) = &item.path {
             println!("  Current path: {}", path.display());
         }
-        let bytes = |value: Option<u64>| value.map_or("unverified".to_owned(), |n| format!("{:.2} MiB", n as f64 / 1048576.0));
-        println!("  Complete sample bytes: {} -> {}", bytes(item.before_logical_bytes), bytes(item.after_logical_bytes));
+        let bytes = |value: Option<u64>| {
+            value.map_or("unverified".to_owned(), |n| {
+                format!("{:.2} MiB", n as f64 / 1048576.0)
+            })
+        };
+        println!(
+            "  Complete sample bytes: {} -> {}",
+            bytes(item.before_logical_bytes),
+            bytes(item.after_logical_bytes)
+        );
         if let Some(delta) = item.logical_byte_delta {
-            println!("  Logical byte delta: {delta:+} bytes ({:+.2} MiB)", delta as f64 / 1048576.0);
+            println!(
+                "  Logical byte delta: {delta:+} bytes ({:+.2} MiB)",
+                delta as f64 / 1048576.0
+            );
             println!("  Unique inode observations: {} unchanged metadata, {} changed metadata, {} newly observed, {} no longer observed", item.retained_unchanged_metadata.unwrap_or_default(), item.retained_changed_metadata.unwrap_or_default(), item.newly_observed_inodes.unwrap_or_default(), item.no_longer_observed_inodes.unwrap_or_default());
         }
     }
@@ -1156,11 +1179,20 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 shader_runtime_text(&report);
             }
         }
-        Command::ShaderSnapshot { app_id, library, account } => {
+        Command::ShaderSnapshot {
+            app_id,
+            library,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             json(&shader_snapshot(&inventory, game, account)?)?;
         }
-        Command::ShaderCompare { app_id, snapshot, library, account } => {
+        Command::ShaderCompare {
+            app_id,
+            snapshot,
+            library,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             let report = shader_compare(&inventory, game, account, &snapshot)?;
             if matches!(cli.format, Format::Json) {
