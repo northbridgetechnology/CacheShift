@@ -36,8 +36,11 @@ pub enum SwitchStage {
 
 impl SwitchStage {
     const ALL: [Self; 5] = [
-        Self::SwitchIntentRecorded, Self::BackupRenamed, Self::LinkIntentRecorded,
-        Self::LinkInstalled, Self::SwitchVerified,
+        Self::SwitchIntentRecorded,
+        Self::BackupRenamed,
+        Self::LinkIntentRecorded,
+        Self::LinkInstalled,
+        Self::SwitchVerified,
     ];
     fn filename(self) -> &'static str {
         match self {
@@ -108,7 +111,10 @@ struct SwitchJournal {
 fn private_metadata(path: &Path, uid: u32) -> Result<Metadata, String> {
     let meta = ordinary_dir(path)?;
     if meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
-        return Err(format!("Switch path is not a private owned directory: {}", path.display()));
+        return Err(format!(
+            "Switch path is not a private owned directory: {}",
+            path.display()
+        ));
     }
     Ok(meta)
 }
@@ -117,10 +123,18 @@ impl SwitchJournal {
     fn create(path: &Path, uid: u32) -> Result<Self, String> {
         let parent = path.parent().ok_or("Switch journal parent missing")?;
         private_metadata(parent, uid)?;
-        DirBuilder::new().mode(0o700).create(path).map_err(|e| format!("Switch journal creation failed: {e}"))?;
+        DirBuilder::new()
+            .mode(0o700)
+            .create(path)
+            .map_err(|e| format!("Switch journal creation failed: {e}"))?;
         let identity = private_metadata(path, uid)?;
         fixture_journal::sync_path(parent)?;
-        Ok(Self { dir: path.to_owned(), identity, uid, next: 0 })
+        Ok(Self {
+            dir: path.to_owned(),
+            identity,
+            uid,
+            next: 0,
+        })
     }
     fn append(&mut self, stage: SwitchStage, intent: &SwitchIntent<'_>) -> Result<(), String> {
         if SwitchStage::ALL.get(self.next) != Some(&stage) {
@@ -130,9 +144,16 @@ impl SwitchJournal {
         if meta.dev() != self.identity.dev() || meta.ino() != self.identity.ino() {
             return Err("Switch journal directory identity changed".into());
         }
-        fixture_journal::publish_record(&self.dir, stage.filename(), &SwitchRecord {
-            schema_version: 1, fixture_only: true, stage, intent,
-        })?;
+        fixture_journal::publish_record(
+            &self.dir,
+            stage.filename(),
+            &SwitchRecord {
+                schema_version: 1,
+                fixture_only: true,
+                stage,
+                intent,
+            },
+        )?;
         self.next += 1;
         Ok(())
     }
@@ -145,8 +166,12 @@ impl SwitchJournal {
 // workspace descriptor: no fallback to a replacing rename or unlink operation.
 fn open_workspace(path: &Path, uid: u32) -> Result<File, String> {
     let expected = private_metadata(path, uid)?;
-    let fd = open(path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|e| format!("Open source workspace: {e}"))?;
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| format!("Open source workspace: {e}"))?;
     let file = File::from(fd);
     let actual = file.metadata().map_err(|e| e.to_string())?;
     if actual.dev() != expected.dev() || actual.ino() != expected.ino() || actual.uid() != uid {
@@ -170,7 +195,8 @@ fn rename_backup(workspace: &File) -> Result<(), String> {
 }
 
 fn install_link(workspace: &File, target: &Path) -> Result<(), String> {
-    symlinkat(target, workspace, PREFIX).map_err(|e| format!("Non-replacing link creation failed: {e}"))
+    symlinkat(target, workspace, PREFIX)
+        .map_err(|e| format!("Non-replacing link creation failed: {e}"))
 }
 
 fn verify_backup(backup: &Path, original: &Snapshot, uid: u32) -> Result<(), String> {
@@ -179,26 +205,43 @@ fn verify_backup(backup: &Path, original: &Snapshot, uid: u32) -> Result<(), Str
     // A rename changes the root ctime. Require all inodes to retain identity,
     // and require unchanged ctime for every non-root entry.
     for (relative, expected) in &original.identities {
-        let actual = current.identities.get(relative).ok_or("Backup identity missing")?;
-        if actual.dev != expected.dev || actual.ino != expected.ino
+        let actual = current
+            .identities
+            .get(relative)
+            .ok_or("Backup identity missing")?;
+        if actual.dev != expected.dev
+            || actual.ino != expected.ino
             || (!relative.as_os_str().is_empty() && actual != expected)
         {
-            return Err(format!("Backup inode identity differs at {}", relative.display()));
+            return Err(format!(
+                "Backup inode identity differs at {}",
+                relative.display()
+            ));
         }
     }
     Ok(())
 }
 
-fn verify_link(source: &Path, target: &Path, target_meta: &Metadata, uid: u32) -> Result<(), String> {
+fn verify_link(
+    source: &Path,
+    target: &Path,
+    target_meta: &Metadata,
+    uid: u32,
+) -> Result<(), String> {
     let link = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
-    if !link.file_type().is_symlink() || link.uid() != uid || link.nlink() != 1
+    if !link.file_type().is_symlink()
+        || link.uid() != uid
+        || link.nlink() != 1
         || fs::read_link(source).map_err(|e| e.to_string())? != target
         || fs::canonicalize(source).map_err(|e| e.to_string())? != target
     {
         return Err("Installed link does not match the exact expected target".into());
     }
     let resolved = fs::metadata(source).map_err(|e| e.to_string())?;
-    if !resolved.is_dir() || resolved.dev() != target_meta.dev() || resolved.ino() != target_meta.ino() {
+    if !resolved.is_dir()
+        || resolved.dev() != target_meta.dev()
+        || resolved.ino() != target_meta.ino()
+    {
         return Err("Link resolves to a different target identity".into());
     }
     Ok(())
@@ -226,7 +269,9 @@ fn switch_copy(
         return Err("Switch precheck differs from verified copy summary".into());
     }
     let original_meta = ordinary_dir(&source)?;
-    if original_meta.dev() != copy_report.intent.source_prefix_device || original_meta.ino() != copy_report.intent.source_prefix_inode {
+    if original_meta.dev() != copy_report.intent.source_prefix_device
+        || original_meta.ino() != copy_report.intent.source_prefix_inode
+    {
         return Err("Source identity differs from recorded copy intent".into());
     }
     let target_meta = ordinary_dir(&target)?;
@@ -280,7 +325,8 @@ fn switch_copy(
         return Ok(report(&journal, SwitchObservation::OriginalIntact));
     }
     rename_backup(&fd)?;
-    fd.sync_all().map_err(|e| format!("Backup rename sync failed: {e}"))?;
+    fd.sync_all()
+        .map_err(|e| format!("Backup rename sync failed: {e}"))?;
     check()?;
     if !absent(&source) {
         return Err("Source path is occupied after backup rename".into());
@@ -299,7 +345,8 @@ fn switch_copy(
         return Err("Source path became occupied before link creation".into());
     }
     install_link(&fd, &target)?;
-    fd.sync_all().map_err(|e| format!("Link parent sync failed: {e}"))?;
+    fd.sync_all()
+        .map_err(|e| format!("Link parent sync failed: {e}"))?;
     check()?;
     verify_link(&source, &target, &target_meta, uid)?;
     verify_backup(&backup, &original, uid)?;
@@ -318,14 +365,23 @@ fn switch_copy(
 
 /// Generate a new synthetic copy and switch only within the new private
 /// workspaces. No API exists to switch a caller-supplied prefix or old journal.
-pub fn run_switch_fixture(source_parent: &Path, destination_parent: &Path, stop: SwitchStop) -> Result<SwitchFixtureReport, String> {
-    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| switch_copy(context, guard, uid, stop))
+pub fn run_switch_fixture(
+    source_parent: &Path,
+    destination_parent: &Path,
+    stop: SwitchStop,
+) -> Result<SwitchFixtureReport, String> {
+    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| {
+        switch_copy(context, guard, uid, stop)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{fixture_copy::{create_source_fixture, reserve_workspace}, storage};
+    use crate::{
+        fixture_copy::{create_source_fixture, reserve_workspace},
+        storage,
+    };
 
     fn setup(root: &Path) -> (FixtureContext, u32) {
         let source_parent = root.join("source-parent");
@@ -333,12 +389,15 @@ mod tests {
         fs::create_dir(&source_parent).unwrap();
         fs::create_dir(&destination_parent).unwrap();
         let source_workspace = reserve_workspace(&source_parent, "cacheshift-copy-src.").unwrap();
-        let destination_workspace = reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
+        let destination_workspace =
+            reserve_workspace(&destination_parent, "cacheshift-copy-dst.").unwrap();
         let mounts = storage::read().unwrap();
         let mount = storage::for_path(&mounts, root).unwrap().clone();
         let context = FixtureContext {
-            source_workspace, destination_workspace,
-            source_mount: mount.clone(), destination_mount: mount,
+            source_workspace,
+            destination_workspace,
+            source_mount: mount.clone(),
+            destination_mount: mount,
         };
         create_source_fixture(&context.source()).unwrap();
         let uid = fs::metadata(&context.source_workspace).unwrap().uid();
@@ -348,10 +407,30 @@ mod tests {
     #[test]
     fn switch_records_all_fixture_boundaries_and_preserves_original_inode_and_data() {
         for (stop, stage, observed, record_count) in [
-            (SwitchStop::AfterIntent, SwitchStage::SwitchIntentRecorded, SwitchObservation::OriginalIntact, 1),
-            (SwitchStop::AfterRename, SwitchStage::SwitchIntentRecorded, SwitchObservation::BackupOnly, 1),
-            (SwitchStop::AfterLink, SwitchStage::LinkIntentRecorded, SwitchObservation::LinkInstalled, 3),
-            (SwitchStop::None, SwitchStage::SwitchVerified, SwitchObservation::LinkInstalled, 5),
+            (
+                SwitchStop::AfterIntent,
+                SwitchStage::SwitchIntentRecorded,
+                SwitchObservation::OriginalIntact,
+                1,
+            ),
+            (
+                SwitchStop::AfterRename,
+                SwitchStage::SwitchIntentRecorded,
+                SwitchObservation::BackupOnly,
+                1,
+            ),
+            (
+                SwitchStop::AfterLink,
+                SwitchStage::LinkIntentRecorded,
+                SwitchObservation::LinkInstalled,
+                3,
+            ),
+            (
+                SwitchStop::None,
+                SwitchStage::SwitchVerified,
+                SwitchObservation::LinkInstalled,
+                5,
+            ),
         ] {
             let temp = tempfile::tempdir().unwrap();
             let (context, uid) = setup(temp.path());
@@ -361,9 +440,26 @@ mod tests {
             assert_eq!(report.observed_state, observed);
             assert!(!report.recovery_authorized);
             assert!(!report.live_migration_enabled);
-            assert_eq!(fs::read_dir(&report.switch_journal_directory).unwrap().count(), record_count);
-            let intent: serde_json::Value = serde_json::from_slice(&fs::read(report.switch_journal_directory.join("01-switch-intent.json")).unwrap()).unwrap();
-            assert!(intent["intent"]["source_manifest"]["pfx/drive_c/empty.txt"]["payload"]["Regular"]["sha256"].is_string());
+            assert_eq!(
+                fs::read_dir(&report.switch_journal_directory)
+                    .unwrap()
+                    .count(),
+                record_count
+            );
+            let intent: serde_json::Value = serde_json::from_slice(
+                &fs::read(
+                    report
+                        .switch_journal_directory
+                        .join("01-switch-intent.json"),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                intent["intent"]["source_manifest"]["pfx/drive_c/empty.txt"]["payload"]["Regular"]
+                    ["sha256"]
+                    .is_string()
+            );
             compare_entries(&original, &snapshot(&context.target(), uid).unwrap()).unwrap();
             if observed == SwitchObservation::OriginalIntact {
                 assert_eq!(snapshot(&context.source(), uid).unwrap(), original);
@@ -391,7 +487,10 @@ mod tests {
         assert!(rename_backup(&fd).is_err());
         assert!(install_link(&fd, &context.target()).is_err());
         assert_eq!(snapshot(&context.source(), uid).unwrap(), original);
-        assert_eq!(fs::read(backup.join("sentinel")).unwrap(), b"do not replace");
+        assert_eq!(
+            fs::read(backup.join("sentinel")).unwrap(),
+            b"do not replace"
+        );
     }
 
     #[test]
@@ -400,7 +499,13 @@ mod tests {
         let (context, uid) = setup(temp.path());
         let original = snapshot(&context.source(), uid).unwrap();
         let backup = context.source_workspace.join(BACKUP);
-        let guard = || if backup.exists() { Err("simulated guard failure".into()) } else { Ok(()) };
+        let guard = || {
+            if backup.exists() {
+                Err("simulated guard failure".into())
+            } else {
+                Ok(())
+            }
+        };
         assert!(switch_copy(&context, &guard, uid, SwitchStop::None).is_err());
         assert!(absent(&context.source()));
         verify_backup(&backup, &original, uid).unwrap();
@@ -417,7 +522,12 @@ mod tests {
         let original = snapshot(&context.source(), uid).unwrap();
         let edited = std::cell::Cell::new(false);
         let guard = || {
-            if context.destination_workspace.join("switch-journal/01-switch-intent.json").exists() && !edited.get() {
+            if context
+                .destination_workspace
+                .join("switch-journal/01-switch-intent.json")
+                .exists()
+                && !edited.get()
+            {
                 fs::write(context.target().join("pfx/drive_c/empty.txt"), b"changed").unwrap();
                 edited.set(true);
             }
@@ -435,7 +545,10 @@ mod tests {
         let fd = open_workspace(&context.source_workspace, uid).unwrap();
         let retained = context.source_workspace.with_extension("retained");
         fs::rename(&context.source_workspace, &retained).unwrap();
-        DirBuilder::new().mode(0o700).create(&context.source_workspace).unwrap();
+        DirBuilder::new()
+            .mode(0o700)
+            .create(&context.source_workspace)
+            .unwrap();
         assert!(check_open_workspace(&fd, &context.source_workspace, uid).is_err());
         assert!(retained.join(PREFIX).is_dir());
     }

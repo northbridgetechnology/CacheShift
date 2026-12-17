@@ -1,8 +1,9 @@
 use cacheshift_core::{
     app_class, inspect_fixture_journal, plan, preflight, reconcile_fixture_journal,
-    run_copy_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game,
-    Inventory, JournalReport, JournalStage, Library, Plan, PreflightReport, PreflightStatus,
-    Profile, ReconciliationReport, ReconciliationStatus, SwitchFixtureReport, SwitchStage, SwitchStop,
+    run_copy_fixture, run_switch_fixture, run_transaction_fixture, scan, CopyFixtureReport,
+    FixtureStop, Game, Inventory, JournalReport, JournalStage, Library, Plan, PreflightReport,
+    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, SwitchFixtureReport,
+    SwitchStage, SwitchStop,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -439,14 +440,20 @@ fn reconciliation_text(report: &ReconciliationReport) {
 }
 
 fn switch_text(report: &SwitchFixtureReport) {
-    println!("Disposable fixture switch: {:?}", report.last_recorded_stage);
+    println!(
+        "Disposable fixture switch: {:?}",
+        report.last_recorded_stage
+    );
     println!("Transaction: {}", report.transaction_id);
     println!("Observed state: {:?}", report.observed_state);
     println!("Original path: {}", report.source_prefix.display());
     println!("Backup path: {}", report.backup_prefix.display());
     println!("Target path: {}", report.target_prefix.display());
     println!("Copy journal: {}", report.copy_journal_directory.display());
-    println!("Switch journal: {}", report.switch_journal_directory.display());
+    println!(
+        "Switch journal: {}",
+        report.switch_journal_directory.display()
+    );
     println!("Backup verified: {}", report.backup_verified);
     println!("Link verified: {}", report.link_verified);
     println!("Verified copy: {} files, {} directories, {} symlinks, {} hard-link groups, {} logical bytes",
@@ -562,9 +569,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         );
     }
 
-    if let Command::SwitchFixture { source_parent, destination_parent, stop_after } = &cli.command {
+    if let Command::SwitchFixture {
+        source_parent,
+        destination_parent,
+        stop_after,
+    } = &cli.command
+    {
         if cli.steam_root.is_some() {
-            return Err("switch-fixture does not accept --steam-root or use Steam discovery".into());
+            return Err(
+                "switch-fixture does not accept --steam-root or use Steam discovery".into(),
+            );
         }
         let report = run_switch_fixture(source_parent, destination_parent, (*stop_after).into())?;
         if matches!(cli.format, Format::Json) {
@@ -572,11 +586,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         } else {
             switch_text(&report);
         }
-        return Ok(if report.last_recorded_stage == SwitchStage::SwitchVerified {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if report.last_recorded_stage == SwitchStage::SwitchVerified {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
 
     let inventory = scan(cli.steam_root.as_deref())?;
@@ -592,7 +608,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }
-        | Command::JournalReconcile { .. } | Command::SwitchFixture { .. } => {
+        | Command::JournalReconcile { .. }
+        | Command::SwitchFixture { .. } => {
             unreachable!("fixture commands handled before Steam discovery")
         }
         Command::Scan | Command::Doctor => {

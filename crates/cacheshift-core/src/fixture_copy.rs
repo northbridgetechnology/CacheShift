@@ -4,8 +4,10 @@
 mod reconciliation;
 #[path = "fixture_switch.rs"]
 mod switching;
-pub use switching::{run_switch_fixture, SwitchFixtureReport, SwitchStage, SwitchStop, SwitchObservation};
 pub use reconciliation::{reconcile_fixture_journal, ReconciliationReport, ReconciliationStatus};
+pub use switching::{
+    run_switch_fixture, SwitchFixtureReport, SwitchObservation, SwitchStage, SwitchStop,
+};
 
 use crate::{
     fixture_journal::{
