@@ -1,7 +1,9 @@
 //! M3.2: copy and verify only generated disposable fixtures.
 //! This is not a live-prefix executor. Path-based observation has race limits.
 use crate::{
-    fixture_journal::{self, FixtureIntent, FixtureStop, Journal, JournalReport, JournalStage, WorkspaceEvidence},
+    fixture_journal::{
+        self, FixtureIntent, FixtureStop, Journal, JournalReport, JournalStage, WorkspaceEvidence,
+    },
     planner, preflight, storage, Mount,
 };
 use serde::{Deserialize, Serialize};
@@ -534,7 +536,11 @@ fn with_fixture_workspaces<T>(
             parent_guard()?;
             let mounts = storage::read()?;
             for (path, meta, mount) in [
-                (&context.source_workspace, &source_meta, &context.source_mount),
+                (
+                    &context.source_workspace,
+                    &source_meta,
+                    &context.source_mount,
+                ),
                 (
                     &context.destination_workspace,
                     &destination_meta,
@@ -569,26 +575,26 @@ pub fn run_copy_fixture(
         let target = context.target();
         let summary = copy_verified(&source, &target, uid, guard)?;
         Ok(CopyFixtureReport {
-        schema_version: 1,
-        fixture_only: true,
-        live_migration_enabled: false,
-        source_workspace: context.source_workspace.clone(),
-        destination_workspace: context.destination_workspace.clone(),
-        source_prefix: source,
-        copied_prefix: target,
-        source_mount: context.source_mount.clone(),
-        destination_mount: context.destination_mount.clone(),
-        verified: true,
-        source_unchanged: true,
-        summary,
-        verified_attributes: vec![
-            "tree layout and entry types",
-            "SHA-256 and regular-file lengths",
-            "literal symlink targets and hard-link topology",
-            "mode, UID, GID and modification time",
-            "observed source inode identities and change times",
-        ],
-        deferred: vec![
+            schema_version: 1,
+            fixture_only: true,
+            live_migration_enabled: false,
+            source_workspace: context.source_workspace.clone(),
+            destination_workspace: context.destination_workspace.clone(),
+            source_prefix: source,
+            copied_prefix: target,
+            source_mount: context.source_mount.clone(),
+            destination_mount: context.destination_mount.clone(),
+            verified: true,
+            source_unchanged: true,
+            summary,
+            verified_attributes: vec![
+                "tree layout and entry types",
+                "SHA-256 and regular-file lengths",
+                "literal symlink targets and hard-link topology",
+                "mode, UID, GID and modification time",
+                "observed source inode identities and change times",
+            ],
+            deferred: vec![
             "complete ACL/xattr/security-context fidelity and sparse allocation",
             "atime preservation, filesystem flags, race-resistant path and mount handling",
             "durability/fsync, transaction journal, runtime clearance, link switch and rollback",
@@ -599,7 +605,11 @@ pub fn run_copy_fixture(
 
 // Flush only regular files and ordinary directories in a freshly generated
 // snapshot. Symlink directory entries are flushed through their parents.
-fn sync_fixture_tree(root: &Path, uid: u32, guard: &dyn Fn() -> Result<(), String>) -> Result<Snapshot, String> {
+fn sync_fixture_tree(
+    root: &Path,
+    uid: u32,
+    guard: &dyn Fn() -> Result<(), String>,
+) -> Result<Snapshot, String> {
     guard()?;
     let before = snapshot(root, uid)?;
     let mut directories = Vec::new();
@@ -632,8 +642,12 @@ fn journaled_copy(
     let source = context.source();
     let target = context.target();
     let journal_dir = context.destination_workspace.join("journal");
-    let transaction_id = context.destination_workspace.file_name()
-        .and_then(|name| name.to_str()).ok_or("Invalid fixture workspace name")?.to_owned();
+    let transaction_id = context
+        .destination_workspace
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("Invalid fixture workspace name")?
+        .to_owned();
     // Persist generated source and workspace directory entries before recording intent.
     let initial = sync_fixture_tree(&source, uid, guard)?;
     for workspace in [&context.source_workspace, &context.destination_workspace] {
@@ -644,8 +658,14 @@ fn journaled_copy(
     let intent = FixtureIntent {
         transaction_id,
         uid,
-        source_workspace: WorkspaceEvidence::observe(&context.source_workspace, &context.source_mount)?,
-        destination_workspace: WorkspaceEvidence::observe(&context.destination_workspace, &context.destination_mount)?,
+        source_workspace: WorkspaceEvidence::observe(
+            &context.source_workspace,
+            &context.source_mount,
+        )?,
+        destination_workspace: WorkspaceEvidence::observe(
+            &context.destination_workspace,
+            &context.destination_mount,
+        )?,
         source_prefix_inode: source_meta.ino(),
         source_prefix_device: source_meta.dev(),
     };
@@ -707,7 +727,11 @@ mod tests {
     fn journal_records_completed_and_interrupted_fixture_boundaries() {
         let temp = tempfile::tempdir().unwrap();
         for (stop, expected, copy_exists) in [
-            (FixtureStop::AfterIntent, JournalStage::IntentRecorded, false),
+            (
+                FixtureStop::AfterIntent,
+                JournalStage::IntentRecorded,
+                false,
+            ),
             (FixtureStop::AfterCopy, JournalStage::CopyStarted, true),
             (FixtureStop::None, JournalStage::CopyVerified, true),
         ] {
@@ -716,7 +740,10 @@ mod tests {
             let original = snapshot(&context.source(), uid).unwrap();
             let report = journaled_copy(&context, &|| Ok(()), uid, stop).unwrap();
             assert_eq!(report.last_recorded_stage, expected);
-            assert_eq!(report.recorded_summary.is_some(), expected == JournalStage::CopyVerified);
+            assert_eq!(
+                report.recorded_summary.is_some(),
+                expected == JournalStage::CopyVerified
+            );
             assert!(!report.recovery_authorized);
             assert!(!report.live_migration_enabled);
             assert_eq!(context.target().exists(), copy_exists);
@@ -725,11 +752,14 @@ mod tests {
                 compare_entries(&original, &snapshot(&context.target(), uid).unwrap()).unwrap();
             }
             let files = fs::read_dir(&report.journal_directory).unwrap().count();
-            assert_eq!(files, match expected {
-                JournalStage::IntentRecorded => 1,
-                JournalStage::CopyStarted => 2,
-                JournalStage::CopyVerified => 3,
-            });
+            assert_eq!(
+                files,
+                match expected {
+                    JournalStage::IntentRecorded => 1,
+                    JournalStage::CopyStarted => 2,
+                    JournalStage::CopyVerified => 3,
+                }
+            );
             assert!(journaled_copy(&context, &|| Ok(()), uid, stop).is_err());
         }
     }
@@ -741,7 +771,11 @@ mod tests {
         let uid = fs::metadata(&context.source_workspace).unwrap().uid();
         let original = snapshot(&context.source(), uid).unwrap();
         let guard = || {
-            if context.destination_workspace.join("journal/02-copy-started.json").exists() {
+            if context
+                .destination_workspace
+                .join("journal/02-copy-started.json")
+                .exists()
+            {
                 Err("simulated guard failure".into())
             } else {
                 Ok(())
@@ -749,8 +783,14 @@ mod tests {
         };
         assert!(journaled_copy(&context, &guard, uid, FixtureStop::None).is_err());
         assert!(!context.target().exists());
-        assert!(context.destination_workspace.join("journal/02-copy-started.json").exists());
-        assert!(!context.destination_workspace.join("journal/03-copy-verified.json").exists());
+        assert!(context
+            .destination_workspace
+            .join("journal/02-copy-started.json")
+            .exists());
+        assert!(!context
+            .destination_workspace
+            .join("journal/03-copy-verified.json")
+            .exists());
         assert_eq!(snapshot(&context.source(), uid).unwrap(), original);
     }
 

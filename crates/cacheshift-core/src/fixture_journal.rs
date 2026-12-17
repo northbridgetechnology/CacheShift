@@ -103,7 +103,10 @@ fn private_dir(path: &Path, uid: u32) -> Result<Metadata, String> {
         || meta.mode() & 0o7777 != 0o700
         || fs::canonicalize(path).ok().as_deref() != Some(path)
     {
-        return Err(format!("Not a private owned canonical journal directory: {}", path.display()));
+        return Err(format!(
+            "Not a private owned canonical journal directory: {}",
+            path.display()
+        ));
     }
     Ok(meta)
 }
@@ -120,8 +123,12 @@ fn read_record(path: &Path, uid: u32) -> Result<Option<Record>, String> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o7777 != 0o600
-        || meta.nlink() != 1 || meta.len() > MAX_RECORD {
+    if !meta.is_file()
+        || meta.uid() != uid
+        || meta.mode() & 0o7777 != 0o600
+        || meta.nlink() != 1
+        || meta.len() > MAX_RECORD
+    {
         return Err(format!("Unsafe journal record: {}", path.display()));
     }
     let file = File::open(path).map_err(|e| e.to_string())?;
@@ -130,7 +137,9 @@ fn read_record(path: &Path, uid: u32) -> Result<Option<Record>, String> {
         return Err("Journal record identity changed during open".into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_RECORD + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(MAX_RECORD + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_RECORD {
         return Err("Journal record exceeds size limit".into());
     }
@@ -141,8 +150,15 @@ fn read_record(path: &Path, uid: u32) -> Result<Option<Record>, String> {
 
 fn validate_intent(intent: &FixtureIntent, directory: &Path, uid: u32) -> Result<(), String> {
     let parent = directory.parent().ok_or("Journal workspace missing")?;
-    let name = parent.file_name().and_then(|n| n.to_str()).ok_or("Invalid workspace name")?;
-    let source_name = intent.source_workspace.path.file_name().and_then(|n| n.to_str());
+    let name = parent
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("Invalid workspace name")?;
+    let source_name = intent
+        .source_workspace
+        .path
+        .file_name()
+        .and_then(|n| n.to_str());
     if directory.file_name().and_then(|n| n.to_str()) != Some("journal")
         || !name.starts_with("cacheshift-copy-dst.")
         || intent.transaction_id != name
@@ -176,7 +192,9 @@ fn inspect(directory: &Path, uid: u32) -> Result<JournalReport, String> {
             || !record.fixture_only
             || record.stage != stage
             || record.summary.is_some() != (stage == JournalStage::CopyVerified)
-            || last.as_ref().is_some_and(|prior| prior.intent != record.intent)
+            || last
+                .as_ref()
+                .is_some_and(|prior| prior.intent != record.intent)
         {
             return Err("Invalid, inconsistent or out-of-order journal records".into());
         }
@@ -213,7 +231,10 @@ impl Journal {
         validate_intent(&intent, directory, intent.uid)?;
         let parent = directory.parent().ok_or("Journal workspace missing")?;
         private_dir(parent, intent.uid)?;
-        DirBuilder::new().mode(0o700).create(directory).map_err(|e| format!("Journal directory creation failed: {e}"))?;
+        DirBuilder::new()
+            .mode(0o700)
+            .create(directory)
+            .map_err(|e| format!("Journal directory creation failed: {e}"))?;
         let identity = private_dir(directory, intent.uid)?;
         sync_path(parent)?;
         Ok(Self {
@@ -224,7 +245,11 @@ impl Journal {
         })
     }
 
-    pub(crate) fn append(&mut self, stage: JournalStage, summary: Option<CopySummary>) -> Result<(), String> {
+    pub(crate) fn append(
+        &mut self,
+        stage: JournalStage,
+        summary: Option<CopySummary>,
+    ) -> Result<(), String> {
         if JournalStage::ALL.get(self.next) != Some(&stage)
             || summary.is_some() != (stage == JournalStage::CopyVerified)
         {
@@ -250,10 +275,13 @@ impl Journal {
             .permissions(Permissions::from_mode(0o600))
             .tempfile_in(&self.directory)
             .map_err(|e| e.to_string())?;
-        temp.write_all(&data).and_then(|_| temp.write_all(b"\n")).map_err(|e| e.to_string())?;
+        temp.write_all(&data)
+            .and_then(|_| temp.write_all(b"\n"))
+            .map_err(|e| e.to_string())?;
         temp.as_file().sync_all().map_err(|e| e.to_string())?;
         // A stage is an immutable new name, never an overwrite or replacement.
-        let published = temp.persist_noclobber(self.directory.join(stage.filename()))
+        let published = temp
+            .persist_noclobber(self.directory.join(stage.filename()))
             .map_err(|e| format!("Journal stage publication failed: {}", e.error))?;
         published.sync_all().map_err(|e| e.to_string())?;
         sync_path(&self.directory)?;
@@ -296,7 +324,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (path, intent) = setup(temp.path());
         let mut journal = Journal::create(&path, intent.clone()).unwrap();
-        assert!(journal.append(JournalStage::CopyVerified, Some(CopySummary::default())).is_err());
+        assert!(journal
+            .append(JournalStage::CopyVerified, Some(CopySummary::default()))
+            .is_err());
         assert!(inspect(&path, intent.uid).is_err());
         journal.append(JournalStage::IntentRecorded, None).unwrap();
         let record = fs::read(path.join("01-intent.json")).unwrap();
@@ -316,15 +346,24 @@ mod tests {
         let mut journal = Journal::create(&path, intent.clone()).unwrap();
         journal.append(JournalStage::IntentRecorded, None).unwrap();
         journal.append(JournalStage::CopyStarted, None).unwrap();
-        journal.append(JournalStage::CopyVerified, Some(CopySummary::default())).unwrap();
-        assert_eq!(inspect(&path, intent.uid).unwrap().last_recorded_stage, JournalStage::CopyVerified);
+        journal
+            .append(JournalStage::CopyVerified, Some(CopySummary::default()))
+            .unwrap();
+        assert_eq!(
+            inspect(&path, intent.uid).unwrap().last_recorded_stage,
+            JournalStage::CopyVerified
+        );
         fs::remove_file(path.join("02-copy-started.json")).unwrap();
         assert!(inspect(&path, intent.uid).is_err());
         symlink("01-intent.json", path.join("02-copy-started.json")).unwrap();
         assert!(inspect(&path, intent.uid).is_err());
         fs::remove_file(path.join("02-copy-started.json")).unwrap();
         fs::write(path.join("02-copy-started.json"), b"{").unwrap();
-        fs::set_permissions(path.join("02-copy-started.json"), Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(
+            path.join("02-copy-started.json"),
+            Permissions::from_mode(0o600),
+        )
+        .unwrap();
         assert!(inspect(&path, intent.uid).is_err());
     }
 }

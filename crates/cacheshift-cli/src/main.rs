@@ -1,6 +1,7 @@
 use cacheshift_core::{
-    app_class, inspect_fixture_journal, plan, preflight, run_copy_fixture, run_transaction_fixture, scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage,
-    Library, Plan, PreflightReport, PreflightStatus, Profile,
+    app_class, inspect_fixture_journal, plan, preflight, run_copy_fixture, run_transaction_fixture,
+    scan, CopyFixtureReport, FixtureStop, Game, Inventory, JournalReport, JournalStage, Library,
+    Plan, PreflightReport, PreflightStatus, Profile,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -355,16 +356,32 @@ fn copy_fixture_text(report: &CopyFixtureReport) {
 }
 
 fn journal_text(report: &JournalReport) {
-    println!("Disposable fixture journal: {:?}", report.last_recorded_stage);
+    println!(
+        "Disposable fixture journal: {:?}",
+        report.last_recorded_stage
+    );
     println!("Transaction: {}", report.intent.transaction_id);
     println!("Journal: {}", report.journal_directory.display());
-    println!("Recorded source: {}", report.intent.source_workspace.path.join("prefix").display());
-    println!("Recorded copy: {}", report.intent.destination_workspace.path.join("prefix").display());
+    println!(
+        "Recorded source: {}",
+        report.intent.source_workspace.path.join("prefix").display()
+    );
+    println!(
+        "Recorded copy: {}",
+        report
+            .intent
+            .destination_workspace
+            .path
+            .join("prefix")
+            .display()
+    );
     if let Some(summary) = &report.recorded_summary {
         println!("Recorded verified copy: {} files, {} directories, {} symlinks, {} hard-link groups, {} logical bytes",
             summary.regular_files, summary.directories, summary.symlinks, summary.hard_link_groups, summary.logical_regular_bytes);
     } else {
-        println!("No durable verification outcome recorded. Do not assume the copy succeeded or failed.");
+        println!(
+            "No durable verification outcome recorded. Do not assume the copy succeeded or failed."
+        );
     }
     println!("Recorded state only; no filesystem reconciliation, recovery authorization or live migration.");
     println!("Both generated workspaces retained.");
@@ -405,25 +422,37 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    if let Command::TransactionFixture { source_parent, destination_parent, stop_after } = &cli.command {
+    if let Command::TransactionFixture {
+        source_parent,
+        destination_parent,
+        stop_after,
+    } = &cli.command
+    {
         if cli.steam_root.is_some() {
-            return Err("transaction-fixture does not accept --steam-root or use Steam discovery".into());
+            return Err(
+                "transaction-fixture does not accept --steam-root or use Steam discovery".into(),
+            );
         }
-        let report = run_transaction_fixture(source_parent, destination_parent, (*stop_after).into())?;
+        let report =
+            run_transaction_fixture(source_parent, destination_parent, (*stop_after).into())?;
         if matches!(cli.format, Format::Json) {
             json(&report)?;
         } else {
             journal_text(&report);
         }
-        return Ok(if report.last_recorded_stage == JournalStage::CopyVerified {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if report.last_recorded_stage == JournalStage::CopyVerified {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
     if let Command::JournalInspect { journal } = &cli.command {
         if cli.steam_root.is_some() {
-            return Err("journal-inspect does not accept --steam-root or use Steam discovery".into());
+            return Err(
+                "journal-inspect does not accept --steam-root or use Steam discovery".into(),
+            );
         }
         let report = inspect_fixture_journal(journal)?;
         if matches!(cli.format, Format::Json) {
@@ -431,11 +460,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         } else {
             journal_text(&report);
         }
-        return Ok(if report.last_recorded_stage == JournalStage::CopyVerified {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if report.last_recorded_stage == JournalStage::CopyVerified {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
 
     let inventory = scan(cli.steam_root.as_deref())?;
@@ -448,7 +479,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
     }
     match cli.command {
-        Command::CopyFixture { .. } | Command::TransactionFixture { .. } | Command::JournalInspect { .. } => unreachable!("fixture commands handled before Steam discovery"),
+        Command::CopyFixture { .. }
+        | Command::TransactionFixture { .. }
+        | Command::JournalInspect { .. } => {
+            unreachable!("fixture commands handled before Steam discovery")
+        }
         Command::Scan | Command::Doctor => {
             if matches!(cli.format, Format::Json) {
                 json(&inventory)?;
