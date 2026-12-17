@@ -129,13 +129,18 @@ fn scoped_target(game: &Game, root: &Path) -> PathBuf {
     // Stable non-cryptographic naming only. Collision/ownership checks remain
     // mandatory before a future write-capable transaction.
     let mut hash = 0xcbf29ce484222325u64;
-    for bytes in [game.steam_root.as_os_str().as_encoded_bytes(), game.library.as_os_str().as_encoded_bytes()] {
+    for bytes in [
+        game.steam_root.as_os_str().as_encoded_bytes(),
+        game.library.as_os_str().as_encoded_bytes(),
+    ] {
         for byte in bytes.iter().copied().chain([0]) {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x100000001b3);
         }
     }
-    root.join("games").join(format!("steam-{}-{hash:016x}", game.app_id)).join("compatdata")
+    root.join("games")
+        .join(format!("steam-{}-{hash:016x}", game.app_id))
+        .join("compatdata")
 }
 
 fn available(path: &Path) -> Option<u64> {
@@ -143,29 +148,54 @@ fn available(path: &Path) -> Option<u64> {
         .args(["--output=avail", "-B1", "--"])
         .arg(path)
         .env("LC_ALL", "C")
-        .output().ok()?;
+        .output()
+        .ok()?;
     if !result.status.success() {
         return None;
     }
-    String::from_utf8(result.stdout).ok()?.lines().nth(1)?.trim().parse().ok()
+    String::from_utf8(result.stdout)
+        .ok()?
+        .lines()
+        .nth(1)?
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn copy_estimate(path: &Path) -> Option<u64> {
     // GNU du: apparent bytes, not followed symlinks, only source filesystem.
     // This is an estimate; authoritative capacity/integrity preflight is M3.
     let result = Command::new("du")
-        .args(["--apparent-size", "--one-file-system", "--summarize", "--block-size=1", "--no-dereference", "--"])
-        .arg(path).env("LC_ALL", "C").output().ok()?;
+        .args([
+            "--apparent-size",
+            "--one-file-system",
+            "--summarize",
+            "--block-size=1",
+            "--no-dereference",
+            "--",
+        ])
+        .arg(path)
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
     if !result.status.success() {
         return None;
     }
-    let size: u64 = String::from_utf8(result.stdout).ok()?.split_whitespace().next()?.parse().ok()?;
+    let size: u64 = String::from_utf8(result.stdout)
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
     size.checked_add(size / 10)?.checked_add(256 * 1024 * 1024)
 }
 
 fn inspect_capacity(root: PathBuf, mounts: &[Mount], reserve: u64) -> Capacity {
     let ancestor = existing_ancestor(&root).ok();
-    let mount = ancestor.as_deref().and_then(|p| storage::for_path(mounts, p)).cloned();
+    let mount = ancestor
+        .as_deref()
+        .and_then(|p| storage::for_path(mounts, p))
+        .cloned();
     let mut capacity = Capacity {
         destination_root: root,
         existing_ancestor: ancestor,
@@ -190,7 +220,8 @@ fn inspect_capacity(root: PathBuf, mounts: &[Mount], reserve: u64) -> Capacity {
                 "capacity observed; write preflight still required"
             } else {
                 "available capacity unknown"
-            }.into();
+            }
+            .into();
         }
     }
     capacity
@@ -202,40 +233,72 @@ fn prefix_step(game: &Game, capacity: &mut Capacity) -> PlanStep {
         if prefix.mount.as_ref().and_then(|m| m.rotational) == Some(false) {
             step("Proton prefix", "existing_fast_link", "Existing link resolves to non-rotational storage; preserve it and review adoption. Ownership and runtime access are unverified.")
         } else {
-            step("Proton prefix", "review", "Existing symlink target is not confirmed fast; do not replace it.")
+            step(
+                "Proton prefix",
+                "review",
+                "Existing symlink target is not confirmed fast; do not replace it.",
+            )
         }
     } else if prefix.state == "missing" {
-        step("Proton prefix", "no_action", "No prefix observed. Native usage or first launch may explain its absence.")
+        step(
+            "Proton prefix",
+            "no_action",
+            "No prefix observed. Native usage or first launch may explain its absence.",
+        )
     } else if prefix.state != "directory" {
-        step("Proton prefix", "blocked", "Prefix path is broken, inaccessible, or has unexpected type.")
+        step(
+            "Proton prefix",
+            "blocked",
+            "Prefix path is broken, inaccessible, or has unexpected type.",
+        )
     } else if prefix.mount.as_ref().and_then(|m| m.rotational) == Some(false) {
-        step("Proton prefix", "already_fast", "Prefix already resides on non-rotational storage.")
+        step(
+            "Proton prefix",
+            "already_fast",
+            "Prefix already resides on non-rotational storage.",
+        )
     } else if prefix.mount.as_ref().and_then(|m| m.rotational) != Some(true) {
-        step("Proton prefix", "review", "Source storage tier is unknown; no relocation recommendation.")
+        step(
+            "Proton prefix",
+            "review",
+            "Source storage tier is unknown; no relocation recommendation.",
+        )
     } else {
         let target = scoped_target(game, &capacity.destination_root);
         let source = prefix.resolved_path.as_deref().unwrap_or(&prefix.path);
         let pfx = prefix.path.join("pfx");
         let real_prefix = fs::symlink_metadata(&pfx).is_ok_and(|m| m.is_dir());
-        let mut s = step("Proton prefix", "blocked", "Destination capacity or identity not verified.");
+        let mut s = step(
+            "Proton prefix",
+            "blocked",
+            "Destination capacity or identity not verified.",
+        );
         s.proposed_target = Some(target.clone());
         if !game.install_present || !real_prefix {
             s.reason = "Game installation or ordinary pfx directory not confirmed.".into();
-        } else if source.starts_with(&target) || target.starts_with(source)
-            || game.install_dir.starts_with(&target) || target.starts_with(&game.install_dir) {
+        } else if source.starts_with(&target)
+            || target.starts_with(source)
+            || game.install_dir.starts_with(&target)
+            || target.starts_with(&game.install_dir)
+        {
             s.reason = "Destination overlaps the game's current data.".into();
         } else if existing_ancestor(&target).is_err() {
             s.reason = "Proposed target has an unsafe or unverified ancestor.".into();
-        } else if !matches!(fs::symlink_metadata(&target), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        } else if !matches!(fs::symlink_metadata(&target), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        {
             s.reason = "Proposed destination already exists or cannot be inspected.".into();
         } else if let Some(free) = capacity.available_bytes {
             capacity.estimated_copy_bytes = copy_estimate(source);
             if let Some(needed) = capacity.estimated_copy_bytes {
-                if free.saturating_sub(capacity.reserve_bytes) >= needed && free >= capacity.reserve_bytes {
+                if free.saturating_sub(capacity.reserve_bytes) >= needed
+                    && free >= capacity.reserve_bytes
+                {
                     s.status = "relocation_candidate".into();
                     s.reason = "HDD prefix; estimated copy and reserve fit destination. A future write preflight must validate live mounts, process state, space, ownership, metadata and backup.".into();
                 } else {
-                    s.reason = "Conservative copy estimate would violate destination free-space reserve.".into();
+                    s.reason =
+                        "Conservative copy estimate would violate destination free-space reserve."
+                            .into();
                 }
             } else {
                 s.reason = "Unable to estimate source copy size safely.".into();
@@ -247,27 +310,56 @@ fn prefix_step(game: &Game, capacity: &mut Capacity) -> PlanStep {
     result.observed_mount = prefix.mount.clone();
     if result.status == "existing_fast_link" || prefix.state == "symlink" {
         // Resolved target is observational (not a proposed write).
-        result.reason = format!("{} Resolved: {}", result.reason,
-            prefix.resolved_path.as_ref().map_or("unknown".into(), |p| p.display().to_string()));
+        result.reason = format!(
+            "{} Resolved: {}",
+            result.reason,
+            prefix
+                .resolved_path
+                .as_ref()
+                .map_or("unknown".into(), |p| p.display().to_string())
+        );
     }
     result
 }
 
-fn graphics_step(label: &str, path: Option<&PathBuf>, profile: Profile, eligible: bool, mounts: &[Mount]) -> PlanStep {
+fn graphics_step(
+    label: &str,
+    path: Option<&PathBuf>,
+    profile: Profile,
+    eligible: bool,
+    mounts: &[Mount],
+) -> PlanStep {
     if let Some(path) = path {
         let canonical = fs::canonicalize(path).ok();
-        let mount = canonical.as_deref().and_then(|p| storage::for_path(mounts, p)).cloned();
+        let mount = canonical
+            .as_deref()
+            .and_then(|p| storage::for_path(mounts, p))
+            .cloned();
         let present = path.is_dir() && !storage::stale_external_mount(path, mount.as_ref());
-        let mut s = step(label, "configured_review",
-            if present { "Literal launch setting points to an existing directory. Preserve it; runtime use and ownership are unverified." }
-            else { "Literal launch setting exists but destination directory is unavailable or unverified; review without replacing." });
+        let mut s = step(
+            label,
+            "configured_review",
+            if present {
+                "Literal launch setting points to an existing directory. Preserve it; runtime use and ownership are unverified."
+            } else {
+                "Literal launch setting exists but destination directory is unavailable or unverified; review without replacing."
+            },
+        );
         s.source = Some(path.clone());
         s.observed_mount = mount;
         s
     } else if profile == Profile::Conservative {
-        step(label, "no_action", "Conservative profile does not propose private cache configuration.")
+        step(
+            label,
+            "no_action",
+            "Conservative profile does not propose private cache configuration.",
+        )
     } else if !eligible {
-        step(label, "review", "Applicable graphics stack or renderer not confirmed. Do not configure automatically.")
+        step(
+            label,
+            "review",
+            "Applicable graphics stack or renderer not confirmed. Do not configure automatically.",
+        )
     } else {
         step(label, "review", "Potentially applicable GPU; inspect launch settings and actual runtime before configuring.")
     }
@@ -287,32 +379,69 @@ pub fn plan(
         Some(path) => path,
         None => default_destination()?,
     };
-    let reserve = reserve_gib.unwrap_or(DEFAULT_RESERVE_GIB).checked_mul(GIB).ok_or("reserve too large")?;
+    let reserve = reserve_gib
+        .unwrap_or(DEFAULT_RESERVE_GIB)
+        .checked_mul(GIB)
+        .ok_or("reserve too large")?;
     let mounts = storage::read().unwrap_or_default();
     let mut capacity = inspect_capacity(root, &mounts, reserve);
     let mut warnings = inventory.warnings.clone();
     warnings.push("Preview only. No runtime, source consistency, ownership or write preflight has been performed.".into());
-    let mut steps = vec![step("Game assets", "no_action", "Leave game installation unchanged.")];
+    let mut steps = vec![step(
+        "Game assets",
+        "no_action",
+        "Leave game installation unchanged.",
+    )];
     let launch = if class == AppClass::UnclassifiedApplication {
         launch::inspect(&game.steam_root, game.app_id, account)
     } else {
-        launch::LaunchEvidence { status: "known Steam infrastructure; skipped".into(), account: None, paths: Default::default() }
+        launch::LaunchEvidence {
+            status: "known Steam infrastructure; skipped".into(),
+            account: None,
+            paths: Default::default(),
+        }
     };
     let decision = if class != AppClass::UnclassifiedApplication {
-        steps.push(step("Optimization", "blocked", "Known Steam compatibility tool or dependency. Excluded from optimization."));
+        steps.push(step(
+            "Optimization",
+            "blocked",
+            "Known Steam compatibility tool or dependency. Excluded from optimization.",
+        ));
         "excluded_infrastructure"
     } else {
         let prefix = prefix_step(game, &mut capacity);
         let prefix_status = prefix.status.clone();
         steps.push(prefix);
-        let nvidia = inventory.gpus.iter().any(|gpu| gpu.vendor == "NVIDIA" && gpu.driver.as_deref() == Some("nvidia"));
-        steps.push(graphics_step("NVIDIA driver cache", launch.paths.get(launch::NVIDIA_PATH), profile, nvidia, &mounts));
-        steps.push(graphics_step("VKD3D pipeline cache", launch.paths.get(launch::VKD3D_PATH), profile, false, &mounts));
-        let mut steam_cache = step("Steam-managed shader cache", "no_action", "Preserve global Steam configuration and existing cache. Absence alone is not a fault.");
+        let nvidia = inventory
+            .gpus
+            .iter()
+            .any(|gpu| gpu.vendor == "NVIDIA" && gpu.driver.as_deref() == Some("nvidia"));
+        steps.push(graphics_step(
+            "NVIDIA driver cache",
+            launch.paths.get(launch::NVIDIA_PATH),
+            profile,
+            nvidia,
+            &mounts,
+        ));
+        steps.push(graphics_step(
+            "VKD3D pipeline cache",
+            launch.paths.get(launch::VKD3D_PATH),
+            profile,
+            false,
+            &mounts,
+        ));
+        let mut steam_cache = step(
+            "Steam-managed shader cache",
+            "no_action",
+            "Preserve global Steam configuration and existing cache. Absence alone is not a fault.",
+        );
         steam_cache.source = Some(game.steam_shader_cache.path.clone());
         steam_cache.observed_mount = game.steam_shader_cache.mount.clone();
         steps.push(steam_cache);
-        let backup = game.prefix.path.with_file_name(format!("{}.hdd-backup", game.app_id));
+        let backup = game
+            .prefix
+            .path
+            .with_file_name(format!("{}.hdd-backup", game.app_id));
         if fs::symlink_metadata(&backup).is_ok_and(|m| m.is_dir()) {
             let mut backup_step = step("Historical prefix backup", "review", "Candidate backup discovered by known manual naming convention; provenance not verified. Never delete or restore automatically.");
             backup_step.source = Some(backup);
@@ -326,9 +455,19 @@ pub fn plan(
         }
     };
     Ok(Plan {
-        schema_version: 1, preview_only: true, app_id: game.app_id, name: game.name.clone(),
-        app_class: class, library: game.library.clone(), profile, decision: decision.into(),
-        account: launch.account, launch_inspection: launch.status, capacity, steps, warnings,
+        schema_version: 1,
+        preview_only: true,
+        app_id: game.app_id,
+        name: game.name.clone(),
+        app_class: class,
+        library: game.library.clone(),
+        profile,
+        decision: decision.into(),
+        account: launch.account,
+        launch_inspection: launch.status,
+        capacity,
+        steps,
+        warnings,
     })
 }
 
@@ -339,25 +478,41 @@ mod tests {
 
     fn game(root: &Path, state: &str, rotational: bool) -> Game {
         let mount = Mount {
-            id: 1, device: "1:1".into(), target: root.to_owned(),
-            source: "/dev/mock".into(), filesystem: "ext4".into(), rotational: Some(rotational),
+            id: 1,
+            device: "1:1".into(),
+            target: root.to_owned(),
+            source: "/dev/mock".into(),
+            filesystem: "ext4".into(),
+            rotational: Some(rotational),
         };
         let prefix = CachePresence {
-            path: root.join("steamapps/compatdata/2694490"), state: state.into(),
-            resolved_path: Some(root.join("target")), mount: Some(mount),
+            path: root.join("steamapps/compatdata/2694490"),
+            state: state.into(),
+            resolved_path: Some(root.join("target")),
+            mount: Some(mount),
         };
         Game {
-            app_id: 2694490, name: "Test".into(), install_dir: root.join("game"),
-            install_present: true, manifest_size_bytes: None, library: root.to_owned(),
-            steam_root: root.to_owned(), steam_shader_cache: prefix.clone(), prefix,
+            app_id: 2694490,
+            name: "Test".into(),
+            install_dir: root.join("game"),
+            install_present: true,
+            manifest_size_bytes: None,
+            library: root.to_owned(),
+            steam_root: root.to_owned(),
+            steam_shader_cache: prefix.clone(),
+            prefix,
         }
     }
 
     fn capacity(root: &Path) -> Capacity {
         Capacity {
-            destination_root: root.join("dest"), existing_ancestor: Some(root.to_owned()),
-            mount: None, available_bytes: None, estimated_copy_bytes: None,
-            reserve_bytes: DEFAULT_RESERVE_GIB * GIB, status: "unknown".into(),
+            destination_root: root.join("dest"),
+            existing_ancestor: Some(root.to_owned()),
+            mount: None,
+            available_bytes: None,
+            estimated_copy_bytes: None,
+            reserve_bytes: DEFAULT_RESERVE_GIB * GIB,
+            status: "unknown".into(),
         }
     }
 
@@ -374,8 +529,14 @@ mod tests {
     fn absent_and_broken_prefix_are_not_created() {
         let tmp = tempfile::tempdir().unwrap();
         let mut cap = capacity(tmp.path());
-        assert_eq!(prefix_step(&game(tmp.path(), "missing", true), &mut cap).status, "no_action");
-        assert_eq!(prefix_step(&game(tmp.path(), "broken_symlink", true), &mut cap).status, "blocked");
+        assert_eq!(
+            prefix_step(&game(tmp.path(), "missing", true), &mut cap).status,
+            "no_action"
+        );
+        assert_eq!(
+            prefix_step(&game(tmp.path(), "broken_symlink", true), &mut cap).status,
+            "blocked"
+        );
         assert!(!cap.destination_root.exists());
     }
 

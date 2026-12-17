@@ -30,7 +30,14 @@ fn option_value(file: &Path, app_id: u32) -> Result<Option<String>, String> {
     let root = keyvalues::read(file)?;
     let mut value = &root;
     let id = app_id.to_string();
-    for field in ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", id.as_str()] {
+    for field in [
+        "UserLocalConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "apps",
+        id.as_str(),
+    ] {
         match value.field(field)? {
             Some(next) => value = next,
             None => return Ok(None),
@@ -54,7 +61,26 @@ fn literal_words(raw: &str) -> Result<Vec<String>, String> {
     let mut quote = None;
     let mut started = false;
     for ch in raw.chars() {
-        if matches!(ch, '$' | '`' | ';' | '|' | '&' | '<' | '>' | '(' | ')' | '\\' | '\n' | '\r' | '*' | '?' | '[' | ']' | '~' | '#') {
+        if matches!(
+            ch,
+            '$' | '`'
+                | ';'
+                | '|'
+                | '&'
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '\\'
+                | '\n'
+                | '\r'
+                | '*'
+                | '?'
+                | '['
+                | ']'
+                | '~'
+                | '#'
+        ) {
             return Err("complex launch syntax; manual review required".into());
         }
         match quote {
@@ -118,7 +144,9 @@ fn paths_from_options(raw: &str) -> Result<BTreeMap<String, PathBuf>, String> {
         if matches!(key, NVIDIA_PATH | VKD3D_PATH) {
             let path = PathBuf::from(value);
             if !path.is_absolute()
-                || path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+                || path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
             {
                 return Err("non-absolute or ambiguous cache path".into());
             }
@@ -140,7 +168,11 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
             unreadable = true;
             continue;
         };
-        let Some(account) = entry.file_name().to_str().and_then(|s| s.parse::<u64>().ok()) else {
+        let Some(account) = entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u64>().ok())
+        else {
             continue;
         };
         if selected.is_some() && selected != Some(account) {
@@ -158,7 +190,9 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
         }
     }
     if unreadable {
-        return LaunchEvidence::unavailable("one or more account configs unreadable; select account or review manually");
+        return LaunchEvidence::unavailable(
+            "one or more account configs unreadable; select account or review manually",
+        );
     }
     let [(account, raw)] = candidates.as_slice() else {
         return LaunchEvidence::unavailable(if candidates.is_empty() {
@@ -173,7 +207,8 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
                 "empty launch settings"
             } else {
                 "literal assignments inspected; runtime not verified"
-            }.into(),
+            }
+            .into(),
             account: Some(*account),
             paths,
         },
@@ -194,7 +229,10 @@ mod tests {
         let paths = paths_from_options(
             r#"__GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_PATH="/home/test/cache with spaces" VKD3D_SHADER_CACHE_PATH=/home/test/vkd3d %command%"#,
         ).unwrap();
-        assert_eq!(paths[NVIDIA_PATH].as_path(), Path::new("/home/test/cache with spaces"));
+        assert_eq!(
+            paths[NVIDIA_PATH].as_path(),
+            Path::new("/home/test/cache with spaces")
+        );
         assert_eq!(paths[VKD3D_PATH].as_path(), Path::new("/home/test/vkd3d"));
     }
 
@@ -216,12 +254,19 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = tmp.path().join("userdata/123/config");
         fs::create_dir_all(&cfg).unwrap();
-        fs::write(cfg.join("localconfig.vdf"), r#"
+        fs::write(
+            cfg.join("localconfig.vdf"),
+            r#"
         "UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" {
             "2694490" { "LaunchOptions" "__GL_SHADER_DISK_CACHE_PATH=/tmp/cache %command%" }
-        } } } } }"#).unwrap();
+        } } } } }"#,
+        )
+        .unwrap();
         let evidence = inspect(tmp.path(), 2694490, Some(123));
         assert_eq!(evidence.account, Some(123));
-        assert_eq!(evidence.paths[NVIDIA_PATH].as_path(), Path::new("/tmp/cache"));
+        assert_eq!(
+            evidence.paths[NVIDIA_PATH].as_path(),
+            Path::new("/tmp/cache")
+        );
     }
 }

@@ -39,6 +39,6 @@ First validate output on an Arch/CachyOS host. Known limitations: Flatpak/other 
 
 Do not run CacheShift as root. Never test migrations on a live prefix first. Keep all original data; refuse unavailable drives and conflicts. Prefixes may contain saves, and rollback must preserve newer data. Cache persistence does not prove cache hit rates or faster loading.
 
-M1 was compiled, formatted, linted, tested and run successfully on a real native Steam/CachyOS host. The M2 changes were authored without a Rust toolchain and remain pending build/test and real-host validation.
+M1 was compiled, formatted, linted, tested and run successfully on a real native Steam/CachyOS host. M2 compiled and all 11 tests passed in GitHub Actions; Clippy completed successfully. Formatting was applied using CI output. Real-host validation of the planning commands remains pending.
 
 The `plan` command is always a preview: it has no apply mode. Optional `--destination PATH` specifies the managed data root, `--reserve-gib N` changes the advisory free-space reserve (default 50 GiB), and `--account ID` selects a numeric local Steam userdata directory if ambiguous. Built-in profiles are compiled policies for this preview; external TOML import is not implemented. Existing symlinks and manual cache paths remain untouched. Do not use plan output as a migration script.

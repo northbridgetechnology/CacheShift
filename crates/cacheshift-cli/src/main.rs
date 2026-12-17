@@ -183,17 +183,31 @@ fn scan_text(inventory: &Inventory, doctor: bool) {
 
 fn plan_text(p: &Plan) {
     println!("Optimization plan: {} ({})", p.name, p.app_id);
-    println!("Profile: {:?} | Decision: {} | Preview only", p.profile, p.decision);
+    println!(
+        "Profile: {:?} | Decision: {} | Preview only",
+        p.profile, p.decision
+    );
     println!("Launch settings: {}", p.launch_inspection);
     if let Some(account) = p.account {
         println!("Steam userdata account: {account}");
     }
-    println!("Destination: {} ({})", p.capacity.destination_root.display(), p.capacity.status);
+    println!(
+        "Destination: {} ({})",
+        p.capacity.destination_root.display(),
+        p.capacity.status
+    );
     if let Some(free) = p.capacity.available_bytes {
-        println!("Available: {:.2} GiB | Reserve: {:.2} GiB", free as f64 / 1073741824.0, p.capacity.reserve_bytes as f64 / 1073741824.0);
+        println!(
+            "Available: {:.2} GiB | Reserve: {:.2} GiB",
+            free as f64 / 1073741824.0,
+            p.capacity.reserve_bytes as f64 / 1073741824.0
+        );
     }
     if let Some(needed) = p.capacity.estimated_copy_bytes {
-        println!("Estimated copy requirement: {:.2} GiB", needed as f64 / 1073741824.0);
+        println!(
+            "Estimated copy requirement: {:.2} GiB",
+            needed as f64 / 1073741824.0
+        );
     }
     for s in &p.steps {
         println!("\n{}: {}\n  {}", s.component, s.status, s.reason);
@@ -213,8 +227,16 @@ fn plan_text(p: &Plan) {
     println!("\nNo files modified. This is not an executable migration plan.");
 }
 
-fn select_game<'a>(inventory: &'a Inventory, app_id: u32, library: Option<&PathBuf>) -> Result<&'a Game, String> {
-    let matches: Vec<_> = inventory.games.iter().filter(|g| g.app_id == app_id && (library.is_none() || library == Some(&g.library))).collect();
+fn select_game<'a>(
+    inventory: &'a Inventory,
+    app_id: u32,
+    library: Option<&PathBuf>,
+) -> Result<&'a Game, String> {
+    let matches: Vec<_> = inventory
+        .games
+        .iter()
+        .filter(|g| g.app_id == app_id && (library.is_none() || library == Some(&g.library)))
+        .collect();
     match matches.as_slice() {
         [] => Err("AppID not found in scanned online libraries".into()),
         [game] => Ok(*game),
@@ -270,9 +292,23 @@ fn run(cli: Cli) -> Result<(), String> {
                 game_text(game, true);
             }
         }
-        Command::Plan { app_id, profile, library, destination, reserve_gib, account } => {
+        Command::Plan {
+            app_id,
+            profile,
+            library,
+            destination,
+            reserve_gib,
+            account,
+        } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
-            let preview = plan(&inventory, game, profile.into(), destination, reserve_gib, account)?;
+            let preview = plan(
+                &inventory,
+                game,
+                profile.into(),
+                destination,
+                reserve_gib,
+                account,
+            )?;
             if matches!(cli.format, Format::Json) {
                 json(&preview)?;
             } else {
