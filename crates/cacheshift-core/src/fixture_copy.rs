@@ -1,7 +1,10 @@
 //! M3.2: copy and verify only generated disposable fixtures.
 //! This is not a live-prefix executor. Path-based observation has race limits.
-use crate::{planner, preflight, storage, Mount};
-use serde::Serialize;
+use crate::{
+    fixture_journal::{self, FixtureIntent, FixtureStop, Journal, JournalReport, JournalStage, WorkspaceEvidence},
+    planner, preflight, storage, Mount,
+};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
     fs::{self, File, FileTimes, Metadata},
@@ -12,7 +15,8 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CopySummary {
     pub directories: u64,
     pub regular_files: u64,
@@ -444,13 +448,30 @@ fn check_workspace(
     Ok(())
 }
 
-/// Generate and copy a fresh, disposable fixture from a supported HDD parent
-/// to a supported SSD/NVMe parent. Neither argument is a game/prefix path.
-/// All fixture directories are retained for explicit inspection or cleanup.
-pub fn run_copy_fixture(
+struct FixtureContext {
+    source_workspace: PathBuf,
+    destination_workspace: PathBuf,
+    source_mount: Mount,
+    destination_mount: Mount,
+}
+
+impl FixtureContext {
+    fn source(&self) -> PathBuf {
+        self.source_workspace.join("prefix")
+    }
+
+    fn target(&self) -> PathBuf {
+        self.destination_workspace.join("prefix")
+    }
+}
+
+// No caller can supply a prefix or a journal path for writes. Both are
+// derived solely from fresh private workspaces created by this harness.
+fn with_fixture_workspaces<T>(
     source_parent: &Path,
     destination_parent: &Path,
-) -> Result<CopyFixtureReport, String> {
+    operation: impl FnOnce(&FixtureContext, &dyn Fn() -> Result<(), String>, u32) -> Result<T, String>,
+) -> Result<T, String> {
     let uid = preflight::current_uid()?;
     let (source_mount, source_parent_meta) = parent_mount(source_parent, uid, true)?;
     let (destination_mount, destination_parent_meta) =
@@ -500,20 +521,24 @@ pub fn run_copy_fixture(
             source_workspace.display()
         )
     })?;
-    let source = source_workspace.join("prefix");
-    let target = destination_workspace.join("prefix");
+    let context = FixtureContext {
+        source_workspace,
+        destination_workspace,
+        source_mount: source_mount.clone(),
+        destination_mount: destination_mount.clone(),
+    };
     let outcome = (|| {
-        let source_meta = ordinary_dir(&source_workspace)?;
-        let destination_meta = ordinary_dir(&destination_workspace)?;
+        let source_meta = ordinary_dir(&context.source_workspace)?;
+        let destination_meta = ordinary_dir(&context.destination_workspace)?;
         let guard = || -> Result<(), String> {
             parent_guard()?;
             let mounts = storage::read()?;
             for (path, meta, mount) in [
-                (&source_workspace, &source_meta, &source_mount),
+                (&context.source_workspace, &source_meta, &context.source_mount),
                 (
-                    &destination_workspace,
+                    &context.destination_workspace,
                     &destination_meta,
-                    &destination_mount,
+                    &context.destination_mount,
                 ),
             ] {
                 check_workspace(path, meta, mount, &mounts, uid)?;
@@ -521,26 +546,38 @@ pub fn run_copy_fixture(
             Ok(())
         };
         guard()?;
-        create_source_fixture(&source)?;
-        copy_verified(&source, &target, uid, guard)
+        create_source_fixture(&context.source())?;
+        guard()?;
+        operation(&context, &guard, uid)
     })();
-    let summary = outcome.map_err(|e| {
+    outcome.map_err(|e| {
         format!(
             "{e}; both fixture workspaces retained: {} and {}",
-            source_workspace.display(),
-            destination_workspace.display()
+            context.source_workspace.display(),
+            context.destination_workspace.display()
         )
-    })?;
-    Ok(CopyFixtureReport {
+    })
+}
+
+/// Generate and copy a fresh disposable fixture. No existing prefix is accepted.
+pub fn run_copy_fixture(
+    source_parent: &Path,
+    destination_parent: &Path,
+) -> Result<CopyFixtureReport, String> {
+    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| {
+        let source = context.source();
+        let target = context.target();
+        let summary = copy_verified(&source, &target, uid, guard)?;
+        Ok(CopyFixtureReport {
         schema_version: 1,
         fixture_only: true,
         live_migration_enabled: false,
-        source_workspace,
-        destination_workspace,
+        source_workspace: context.source_workspace.clone(),
+        destination_workspace: context.destination_workspace.clone(),
         source_prefix: source,
         copied_prefix: target,
-        source_mount,
-        destination_mount,
+        source_mount: context.source_mount.clone(),
+        destination_mount: context.destination_mount.clone(),
         verified: true,
         source_unchanged: true,
         summary,
@@ -556,12 +593,166 @@ pub fn run_copy_fixture(
             "atime preservation, filesystem flags, race-resistant path and mount handling",
             "durability/fsync, transaction journal, runtime clearance, link switch and rollback",
         ],
+        })
+    })
+}
+
+// Flush only regular files and ordinary directories in a freshly generated
+// snapshot. Symlink directory entries are flushed through their parents.
+fn sync_fixture_tree(root: &Path, uid: u32, guard: &dyn Fn() -> Result<(), String>) -> Result<Snapshot, String> {
+    guard()?;
+    let before = snapshot(root, uid)?;
+    let mut directories = Vec::new();
+    for (relative, entry) in &before.entries {
+        match &entry.payload {
+            Payload::Regular { .. } => fixture_journal::sync_path(&root.join(relative))?,
+            Payload::Directory => directories.push(relative),
+            Payload::Symlink { .. } => {}
+        }
+    }
+    directories.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+    for relative in directories {
+        fixture_journal::sync_path(&root.join(relative))?;
+    }
+    fixture_journal::sync_path(root.parent().ok_or("Fixture parent missing")?)?;
+    guard()?;
+    let after = snapshot(root, uid)?;
+    if before != after {
+        return Err("Fixture changed during synchronization".into());
+    }
+    Ok(after)
+}
+
+fn journaled_copy(
+    context: &FixtureContext,
+    guard: &dyn Fn() -> Result<(), String>,
+    uid: u32,
+    stop: FixtureStop,
+) -> Result<JournalReport, String> {
+    let source = context.source();
+    let target = context.target();
+    let journal_dir = context.destination_workspace.join("journal");
+    let transaction_id = context.destination_workspace.file_name()
+        .and_then(|name| name.to_str()).ok_or("Invalid fixture workspace name")?.to_owned();
+    // Persist generated source and workspace directory entries before recording intent.
+    let initial = sync_fixture_tree(&source, uid, guard)?;
+    for workspace in [&context.source_workspace, &context.destination_workspace] {
+        fixture_journal::sync_path(workspace.parent().ok_or("Workspace parent missing")?)?;
+    }
+    guard()?;
+    let source_meta = ordinary_dir(&source)?;
+    let intent = FixtureIntent {
+        transaction_id,
+        uid,
+        source_workspace: WorkspaceEvidence::observe(&context.source_workspace, &context.source_mount)?,
+        destination_workspace: WorkspaceEvidence::observe(&context.destination_workspace, &context.destination_mount)?,
+        source_prefix_inode: source_meta.ino(),
+        source_prefix_device: source_meta.dev(),
+    };
+    let mut journal = Journal::create(&journal_dir, intent)?;
+    guard()?;
+    journal.append(JournalStage::IntentRecorded, None)?;
+    if stop == FixtureStop::AfterIntent {
+        return journal.report();
+    }
+    guard()?;
+    journal.append(JournalStage::CopyStarted, None)?;
+    let summary = copy_verified(&source, &target, uid, guard)?;
+    let copied = sync_fixture_tree(&target, uid, guard)?;
+    if snapshot(&source, uid)? != initial || compare_entries(&initial, &copied)? != summary {
+        return Err("Fixture changed between intent and synchronized verification".into());
+    }
+    guard()?;
+    // Deliberately leave a journal that says only 'started' even when the
+    // copied data exists: recovery must never infer an outcome from intent.
+    if stop == FixtureStop::AfterCopy {
+        return journal.report();
+    }
+    journal.append(JournalStage::CopyVerified, Some(summary))?;
+    journal.report()
+}
+
+/// Run only a generated fixture journal transaction; there is no live
+/// migration, target publication, source rename, or recovery operation.
+pub fn run_transaction_fixture(
+    source_parent: &Path,
+    destination_parent: &Path,
+    stop: FixtureStop,
+) -> Result<JournalReport, String> {
+    with_fixture_workspaces(source_parent, destination_parent, |context, guard, uid| {
+        journaled_copy(context, guard, uid, stop)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn journal_fixture(path: &Path) -> FixtureContext {
+        let source_workspace = reserve_workspace(path, "cacheshift-copy-src.").unwrap();
+        let destination_workspace = reserve_workspace(path, "cacheshift-copy-dst.").unwrap();
+        let mounts = storage::read().unwrap();
+        let mount = storage::for_path(&mounts, path).unwrap().clone();
+        let context = FixtureContext {
+            source_workspace,
+            destination_workspace,
+            source_mount: mount.clone(),
+            destination_mount: mount,
+        };
+        create_source_fixture(&context.source()).unwrap();
+        context
+    }
+
+    #[test]
+    fn journal_records_completed_and_interrupted_fixture_boundaries() {
+        let temp = tempfile::tempdir().unwrap();
+        for (stop, expected, copy_exists) in [
+            (FixtureStop::AfterIntent, JournalStage::IntentRecorded, false),
+            (FixtureStop::AfterCopy, JournalStage::CopyStarted, true),
+            (FixtureStop::None, JournalStage::CopyVerified, true),
+        ] {
+            let context = journal_fixture(temp.path());
+            let uid = fs::metadata(&context.source_workspace).unwrap().uid();
+            let original = snapshot(&context.source(), uid).unwrap();
+            let report = journaled_copy(&context, &|| Ok(()), uid, stop).unwrap();
+            assert_eq!(report.last_recorded_stage, expected);
+            assert_eq!(report.recorded_summary.is_some(), expected == JournalStage::CopyVerified);
+            assert!(!report.recovery_authorized);
+            assert!(!report.live_migration_enabled);
+            assert_eq!(context.target().exists(), copy_exists);
+            assert_eq!(snapshot(&context.source(), uid).unwrap(), original);
+            if copy_exists {
+                compare_entries(&original, &snapshot(&context.target(), uid).unwrap()).unwrap();
+            }
+            let files = fs::read_dir(&report.journal_directory).unwrap().count();
+            assert_eq!(files, match expected {
+                JournalStage::IntentRecorded => 1,
+                JournalStage::CopyStarted => 2,
+                JournalStage::CopyVerified => 3,
+            });
+            assert!(journaled_copy(&context, &|| Ok(()), uid, stop).is_err());
+        }
+    }
+
+    #[test]
+    fn journal_retains_started_record_when_copy_guard_fails() {
+        let temp = tempfile::tempdir().unwrap();
+        let context = journal_fixture(temp.path());
+        let uid = fs::metadata(&context.source_workspace).unwrap().uid();
+        let original = snapshot(&context.source(), uid).unwrap();
+        let guard = || {
+            if context.destination_workspace.join("journal/02-copy-started.json").exists() {
+                Err("simulated guard failure".into())
+            } else {
+                Ok(())
+            }
+        };
+        assert!(journaled_copy(&context, &guard, uid, FixtureStop::None).is_err());
+        assert!(!context.target().exists());
+        assert!(context.destination_workspace.join("journal/02-copy-started.json").exists());
+        assert!(!context.destination_workspace.join("journal/03-copy-verified.json").exists());
+        assert_eq!(snapshot(&context.source(), uid).unwrap(), original);
+    }
 
     #[test]
     fn reserved_workspace_is_private_and_guard_reports_exact_failure() {

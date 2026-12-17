@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M3.2 verified disposable-fixture copy preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.3 disposable transaction journal preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -59,6 +59,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | JSON output | Implemented |
 | Read-only candidate prefix preflight | Implemented in M3.1; no write authorization |
 | Verified disposable-fixture copy | Implemented in M3.2; generated fixtures only, never live game data |
+| Disposable transaction journal and recorded-state inspection | Implemented in M3.3; synthetic data only |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -151,9 +152,21 @@ cacheshift copy-fixture --source-parent /path/to/hdd-parent \
 
 Choose existing, ordinary user-owned directories outside Steam libraries on supported HDD and SSD/NVMe filesystems. The command creates new uniquely named fixture workspace directories; it will not remove them afterward. It verifies content hashes, tree layout, symlink target strings, hard-link topology and basic metadata, and compares source snapshots. It does **not** relocate, rename, back up or switch any live game prefix. See [M3.2 copy scope and validation](docs/COPY-FIXTURE.md).
 
+The M3.2 fixture copy was validated on a CachyOS ext4 HDD and Btrfs NVMe: 27 automated tests passed and the generated cross-filesystem copy verified 8 directories, 5 regular files, 3 symlinks and 1 hard-link group, totaling 65,641 logical file bytes. The original fixture remained unchanged on observed fields. This is an integrity test, not a performance benchmark.
+
+### Disposable transaction journal
+
+```sh
+cacheshift transaction-fixture --source-parent /path/to/hdd-parent \
+  --destination-parent /path/to/ssd-parent
+cacheshift journal-inspect --journal /path/to/generated-destination/journal
+```
+
+The journal records intent, copy start and verified copy in separate synchronized records; controlled interruption checkpoints leave incomplete records for examination. The inspector reports historical recorded state only, with no reconciliation or recovery action. See [transaction fixture and interruption tests](docs/TRANSACTION-FIXTURE.md).
+
 ## Safety and privacy
 
-- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture command writes only new isolated synthetic test trees.
+- Preview before mutation. Current discovery and planning commands do not change Steam files or configuration. The explicit copy-fixture and transaction-fixture commands write only new isolated synthetic test trees and, for the latter, the fixture journal.
 - Preserve existing data, launch settings, user-created links and backups; uncertain or conflicting paths require review.
 - Treat unavailable or ambiguously mounted libraries conservatively.
 - Future migrations must verify copied data, confirm stopped processes and preserve newer saves during rollback.

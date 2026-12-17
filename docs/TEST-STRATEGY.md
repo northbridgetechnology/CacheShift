@@ -13,7 +13,7 @@
 
 ## Integration and fault injection
 
-Use disposable trees and test mounts only; never a live Steam directory in CI. M3.2 fixture-only archive copying and verification exercises a generated tree; live-copy/transaction tests are still gated. See [copy fixture](COPY-FIXTURE.md). Mock process, mount and capacity adapters, supplement with real test filesystem in a controlled Linux VM.
+Use disposable trees and test mounts only; never a live Steam directory in CI. M3.2 fixture-only archive copying and verification exercises a generated tree; M3.3 tests append-only record transitions, synchronization and simulated missing outcomes in generated trees; live-copy/transaction tests are still gated. See [transaction fixture](TRANSACTION-FIXTURE.md). See [copy fixture](COPY-FIXTURE.md). Mock process, mount and capacity adapters, supplement with real test filesystem in a controlled Linux VM.
 
 | Test | Expected result |
 |---|---|

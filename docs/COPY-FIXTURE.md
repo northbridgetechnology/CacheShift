@@ -29,3 +29,7 @@ The fixture engine is path-based and uses GNU cp/sha256sum, not a descriptor-rel
 ## Tests
 
 Unit tests cover private workspace reservation and individual guard failures, successful fixture copy, literal drive-letter symlinks, regular content and metadata mismatch, hard-link topology, an already-existing target, external links, special files, pre-copy guard failure, and retained fixture data after simulated post-copy guard failure. CI uses private temporary trees on its own filesystem; the CLI requires distinct HDD and SSD/NVMe parents for the real-device cross-filesystem test. No live Steam data participates.
+
+## Real-host validation
+
+CachyOS: ext4 HDD → Btrfs NVMe, 27 automated tests passed and the generated fixture verified 8 directories, 5 regular files, 3 symlinks, 1 hard-link group and 65,641 logical regular-file bytes. The original failed workspaces had modes 0777 and 0755; explicit 0700 reservation corrected the workspace guard failure. No live data was used. This is not a performance measurement. M3.3 adds a separate [journaled fixture test](TRANSACTION-FIXTURE.md).
