@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.3 read-only shader-cache metadata snapshot and comparison preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.4 read-only per-game shader optimization recommendations preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -69,6 +69,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Shader-cache diagnostics | Implemented in M5.1; literal settings and bounded file metadata, no runtime verification |
 | Selected-process shader environment comparison | Implemented in M5.2; explicit matching PID, initial environment only |
 | Shader cache persistence observations | Implemented in M5.3; bounded metadata snapshots and read-only comparison |
+| Per-game shader optimization preview | Implemented in M5.4; preserve configured paths and show eligible new path candidates |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -280,7 +281,7 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
 
-### Shader-cache diagnostics (M5.1–M5.3)
+### Shader-cache diagnostics (M5.1–M5.4)
 
 ```sh
 cacheshift shader-report 2694490
@@ -291,9 +292,11 @@ cacheshift shader-runtime 2694490 --pid PID
 cacheshift shader-snapshot 2694490 > before.json
 # After exiting the game normally:
 cacheshift shader-compare 2694490 --snapshot before.json
+# Preview; only select the backend and driver you have confirmed:
+cacheshift shader-plan 2694490 --backend vkd3d --nvidia
 ```
 
-Distinguish Steam, NVIDIA, VKD3D-Proton, version-dependent DXVK and known PoE2-specific caches. Report configured paths, logical file sizes and physical mount observations separately from possible default or historical artifacts. The selected-PID command compares allowlisted values in the initial process environment against scoped literal settings and discovered Steam paths; it does not read other process environments. Snapshot comparison reports logical-byte deltas and unique observed inode metadata changes only at comparable roots; incomplete or changed roots are kept distinct. No cache changes or conclusions about cache hits. See [shader diagnostics](docs/SHADER-DIAGNOSTICS.md).
+Distinguish Steam, NVIDIA, VKD3D-Proton, version-dependent DXVK and known PoE2-specific caches. Report configured paths, logical file sizes and physical mount observations separately from possible default or historical artifacts. The selected-PID command compares allowlisted values in the initial process environment against scoped literal settings and discovered Steam paths; it does not read other process environments. Snapshot comparison reports logical-byte deltas and unique observed inode metadata changes only at comparable roots; incomplete or changed roots are kept distinct. The optimization preview preserves all literal overrides, detects possible fast defaults, and offers individual path candidates only after explicit graphics-layer selection and a suitable destination observation. No cache changes or conclusions about cache hits. See [shader diagnostics](docs/SHADER-DIAGNOSTICS.md).
 
 ## Contributing
 

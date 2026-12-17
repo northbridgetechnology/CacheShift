@@ -64,3 +64,5 @@ M5.1 adds tests for allowlisted literal cache controls including VKD3D disable, 
 M5.2 tests explicit synthetic process evidence: matching UID and stat start time including parentheses in the process name, matching AppID and install path, conflicting markers, bounded environment and duplicated keys, invalid path masking, literal comparison, and unrelated variable exclusion. No running process is modified.
 
 M5.3 tests unique inode/metadata/byte comparison, hard-link name-count versus inode-count differences, no deltas on partial/replaced/moved/missing roots, valid bounded imported snapshots and refusal of invalid schema, symlinks, oversized files and inconsistent byte summaries. Imported paths are not traversed.
+
+M5.4 tests deterministic target naming across library moves and account/root scope, candidate previews without directory creation, collision and overlap refusal, offline destination refusal, explicit disable/fast override preservation, unrelated literal assignment review, profile/application gates, other DXVK generation conflicts and possible fast default preservation.

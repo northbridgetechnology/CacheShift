@@ -73,6 +73,8 @@ pub struct ShaderReport {
     pub library: PathBuf,
     pub launch_inspection: String,
     pub launch_settings_parsed: bool,
+    #[serde(skip)]
+    pub(crate) other_launch_assignments: bool,
     pub account: Option<u64>,
     pub literal_controls: BTreeMap<String, u64>,
     pub observations: Vec<ShaderObservation>,
@@ -405,6 +407,7 @@ pub fn shader_report(
         library: game.library.clone(),
         launch_inspection: settings.status,
         launch_settings_parsed: settings.parsed,
+        other_launch_assignments: settings.other_assignments,
         account: settings.account,
         literal_controls: settings.values,
         observations,

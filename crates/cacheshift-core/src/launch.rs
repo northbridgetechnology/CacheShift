@@ -21,6 +21,7 @@ pub(crate) const DXVK_LEGACY_ENABLE: &str = "DXVK_STATE_CACHE";
 struct LiteralSettings {
     paths: BTreeMap<String, PathBuf>,
     values: BTreeMap<String, u64>,
+    other_assignments: bool,
 }
 
 pub(crate) struct LaunchEvidence {
@@ -29,6 +30,7 @@ pub(crate) struct LaunchEvidence {
     pub paths: BTreeMap<String, PathBuf>,
     pub values: BTreeMap<String, u64>,
     pub parsed: bool,
+    pub other_assignments: bool,
 }
 
 impl LaunchEvidence {
@@ -39,6 +41,7 @@ impl LaunchEvidence {
             paths: BTreeMap::new(),
             values: BTreeMap::new(),
             parsed: false,
+            other_assignments: false,
         }
     }
 }
@@ -184,6 +187,8 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
                 return Err("non-absolute or ambiguous cache path".into());
             }
             settings.paths.insert(key.to_owned(), path);
+        } else {
+            settings.other_assignments = true;
         }
     }
     Ok(settings)
@@ -246,6 +251,7 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
             paths: settings.paths,
             values: settings.values,
             parsed: true,
+            other_assignments: settings.other_assignments,
         },
         Err(reason) => LaunchEvidence {
             status: reason,
@@ -253,6 +259,7 @@ pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> Launch
             paths: BTreeMap::new(),
             values: BTreeMap::new(),
             parsed: false,
+            other_assignments: false,
         },
     }
 }
@@ -290,6 +297,7 @@ mod tests {
         assert_eq!(settings.values[DXVK_ENABLE], 1);
         assert_eq!(settings.values[DXVK_LEGACY_ENABLE], 0);
         assert!(!settings.values.contains_key("SECRET"));
+        assert!(settings.other_assignments);
         assert!(settings_from_options("DXVK_SHADER_CACHE=maybe %command%").is_err());
         assert!(settings_from_options("DXVK_SHADER_CACHE_PATH=relative %command%").is_err());
     }

@@ -9,6 +9,7 @@ mod planner;
 mod preflight;
 mod shader;
 mod shader_runtime;
+mod shader_plan;
 mod shader_snapshot;
 mod storage;
 mod tracking;
@@ -32,6 +33,7 @@ pub use library_move::{
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
 pub use preflight::{preflight, Check, CheckState, PreflightReport, PreflightStatus, TreeSummary};
 pub use shader::{shader_report, CacheSample, ShaderObservation, ShaderReport};
+pub use shader_plan::{shader_plan, GraphicsBackend, ShaderPlan, ShaderPlanOptions, ShaderPlanStep, ShaderTarget};
 pub use shader_runtime::{shader_runtime, RuntimeSetting, ShaderRuntimeReport};
 pub use shader_snapshot::{
     shader_compare, shader_snapshot, CacheDelta, ShaderComparison, ShaderSnapshot,

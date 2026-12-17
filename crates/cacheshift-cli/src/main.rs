@@ -1,4 +1,4 @@
-use cacheshift_core::{
+use cacheshift_core::{shader_plan, GraphicsBackend, ShaderPlan, ShaderPlanOptions,
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan, shader_compare,
@@ -47,6 +47,26 @@ impl From<ProfileArg> for Profile {
             ProfileArg::Conservative => Self::Conservative,
             ProfileArg::Balanced => Self::Balanced,
             ProfileArg::Advanced => Self::Advanced,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BackendArg {
+    Unknown,
+    Vkd3d,
+    DxvkShader,
+    DxvkLegacy,
+    Native,
+}
+impl From<BackendArg> for GraphicsBackend {
+    fn from(value: BackendArg) -> Self {
+        match value {
+            BackendArg::Unknown => Self::Unknown,
+            BackendArg::Vkd3d => Self::Vkd3d,
+            BackendArg::DxvkShader => Self::DxvkShader,
+            BackendArg::DxvkLegacy => Self::DxvkLegacy,
+            BackendArg::Native => Self::Native,
         }
     }
 }
@@ -196,6 +216,25 @@ enum Command {
         app_id: u32,
         #[arg(long)]
         snapshot: PathBuf,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Preview private shader-cache location choices; no writes or launch-option editing.
+    ShaderPlan {
+        app_id: u32,
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long, value_enum, default_value = "unknown")]
+        backend: BackendArg,
+        /// Explicitly request a candidate NVIDIA driver path if a proprietary NVIDIA driver is observed.
+        #[arg(long)]
+        nvidia: bool,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
         #[arg(long)]
         library: Option<PathBuf>,
         #[arg(long)]
@@ -511,6 +550,30 @@ fn shader_compare_text(report: &ShaderComparison) {
                 delta as f64 / 1048576.0
             );
             println!("  Unique inode observations: {} unchanged metadata, {} changed metadata, {} newly observed, {} no longer observed", item.retained_unchanged_metadata.unwrap_or_default(), item.retained_changed_metadata.unwrap_or_default(), item.newly_observed_inodes.unwrap_or_default(), item.no_longer_observed_inodes.unwrap_or_default());
+        }
+    }
+    for note in &report.notes {
+        println!("- {note}");
+    }
+}
+fn shader_plan_text(report: &ShaderPlan) {
+    println!("Shader optimization preview: {} ({}) | Read-only", report.name, report.app_id);
+    println!("Profile: {:?} | User-declared backend: {:?}", report.profile, report.user_declared_backend);
+    println!("NVIDIA driver observed: {} | Requested: {}", report.nvidia_driver_observed, report.nvidia_requested);
+    println!("Launch settings: {}", report.launch_inspection);
+    println!("Destination: {} ({})", report.destination.root.display(), report.destination.status);
+    println!("Destination mount: {}", mount_text(report.destination.mount.as_ref()));
+    if let Some(bytes) = report.destination.available_bytes {
+        println!("Available: {:.2} GiB | Reserve: {:.2} GiB", bytes as f64 / 1073741824.0, report.destination.reserve_bytes as f64 / 1073741824.0);
+    }
+    for step in &report.steps {
+        println!("\n{}: {}\n  {}", step.component, step.status, step.reason);
+        if let Some(path) = &step.configured_path {
+            println!("  Observed: {} [{}]", path.display(), mount_text(step.observed_mount.as_ref()));
+        }
+        if let (Some(var), Some(path)) = (&step.variable, &step.proposed_path) {
+            println!("  Candidate variable: {var}");
+            println!("  Candidate value: {}", path.display());
         }
     }
     for note in &report.notes {
@@ -1199,6 +1262,17 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 json(&report)?;
             } else {
                 shader_compare_text(&report);
+            }
+        }
+        Command::ShaderPlan { app_id, profile, backend, nvidia, destination, reserve_gib, library, account } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let plan = shader_plan(&inventory, game, ShaderPlanOptions {
+                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
+            })?;
+            if matches!(cli.format, Format::Json) {
+                json(&plan)?;
+            } else {
+                shader_plan_text(&plan);
             }
         }
         Command::Plan {
