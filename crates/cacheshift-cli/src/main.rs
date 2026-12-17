@@ -1,4 +1,4 @@
-use cacheshift_core::{scan, Game, Inventory, Library};
+use cacheshift_core::{app_class, plan, scan, Game, Inventory, Library, Plan, Profile};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{path::PathBuf, process::ExitCode};
@@ -13,7 +13,7 @@ enum Format {
 #[command(
     name = "cacheshift",
     version,
-    about = "Read-only Linux Steam storage diagnostics (M1 preview)"
+    about = "Read-only Linux Steam storage diagnostics (M2 preview)"
 )]
 struct Cli {
     #[arg(long, global = true)]
@@ -22,6 +22,23 @@ struct Cli {
     format: Format,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ProfileArg {
+    Conservative,
+    Balanced,
+    Advanced,
+}
+
+impl From<ProfileArg> for Profile {
+    fn from(value: ProfileArg) -> Self {
+        match value {
+            ProfileArg::Conservative => Self::Conservative,
+            ProfileArg::Balanced => Self::Balanced,
+            ProfileArg::Advanced => Self::Advanced,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -39,6 +56,20 @@ enum Command {
         app_id: u32,
         #[arg(long)]
         library: Option<PathBuf>,
+    },
+    /// Generate a read-only optimization preview.
+    Plan {
+        app_id: u32,
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
+        #[arg(long)]
+        account: Option<u64>,
     },
     Doctor,
 }
@@ -91,11 +122,12 @@ fn game_text(game: &Game, detailed: bool) {
             format!("{:.2} GiB (manifest)", n as f64 / 1073741824.0)
         });
     println!(
-        "{}  {}  ·  {}  ·  {}",
+        "{}  {}  ·  {}  ·  {}  [{:?}]",
         game.app_id,
         game.name,
         size,
-        game.library.display()
+        game.library.display(),
+        app_class(game.app_id)
     );
     if detailed {
         println!(
@@ -149,6 +181,47 @@ fn scan_text(inventory: &Inventory, doctor: bool) {
     }
 }
 
+fn plan_text(p: &Plan) {
+    println!("Optimization plan: {} ({})", p.name, p.app_id);
+    println!("Profile: {:?} | Decision: {} | Preview only", p.profile, p.decision);
+    println!("Launch settings: {}", p.launch_inspection);
+    if let Some(account) = p.account {
+        println!("Steam userdata account: {account}");
+    }
+    println!("Destination: {} ({})", p.capacity.destination_root.display(), p.capacity.status);
+    if let Some(free) = p.capacity.available_bytes {
+        println!("Available: {:.2} GiB | Reserve: {:.2} GiB", free as f64 / 1073741824.0, p.capacity.reserve_bytes as f64 / 1073741824.0);
+    }
+    if let Some(needed) = p.capacity.estimated_copy_bytes {
+        println!("Estimated copy requirement: {:.2} GiB", needed as f64 / 1073741824.0);
+    }
+    for s in &p.steps {
+        println!("\n{}: {}\n  {}", s.component, s.status, s.reason);
+        if let Some(path) = &s.source {
+            println!("  Observed: {}", path.display());
+        }
+        if let Some(target) = &s.proposed_target {
+            println!("  Proposed: {}", target.display());
+        }
+        if let Some(mount) = &s.observed_mount {
+            println!("  Storage: {}", mount_text(Some(mount)));
+        }
+    }
+    for warning in &p.warnings {
+        eprintln!("Warning: {warning}");
+    }
+    println!("\nNo files modified. This is not an executable migration plan.");
+}
+
+fn select_game<'a>(inventory: &'a Inventory, app_id: u32, library: Option<&PathBuf>) -> Result<&'a Game, String> {
+    let matches: Vec<_> = inventory.games.iter().filter(|g| g.app_id == app_id && (library.is_none() || library == Some(&g.library))).collect();
+    match matches.as_slice() {
+        [] => Err("AppID not found in scanned online libraries".into()),
+        [game] => Ok(*game),
+        _ => Err("AppID is ambiguous; specify exact --library PATH from inventory".into()),
+    }
+}
+
 fn run(cli: Cli) -> Result<(), String> {
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
@@ -190,28 +263,20 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         }
         Command::Analyze { app_id, library } => {
-            let matches: Vec<_> = inventory
-                .games
-                .iter()
-                .filter(|g| {
-                    g.app_id == app_id
-                        && (library.is_none() || library.as_ref() == Some(&g.library))
-                })
-                .collect();
-            match matches.as_slice() {
-                [] => return Err("AppID not found in scanned online libraries".into()),
-                [game] => {
-                    if matches!(cli.format, Format::Json) {
-                        json(game)?;
-                    } else {
-                        game_text(game, true);
-                    }
-                }
-                _ => {
-                    return Err(
-                        "AppID is ambiguous; specify exact --library PATH from inventory".into(),
-                    )
-                }
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            if matches!(cli.format, Format::Json) {
+                json(game)?;
+            } else {
+                game_text(game, true);
+            }
+        }
+        Command::Plan { app_id, profile, library, destination, reserve_gib, account } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let preview = plan(&inventory, game, profile.into(), destination, reserve_gib, account)?;
+            if matches!(cli.format, Format::Json) {
+                json(&preview)?;
+            } else {
+                plan_text(&preview);
             }
         }
     }
