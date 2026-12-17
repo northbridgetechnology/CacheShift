@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Mount {
     pub id: u64,
     pub device: String,
@@ -13,6 +13,7 @@ pub struct Mount {
     pub source: String,
     pub filesystem: String,
     pub rotational: Option<bool>,
+    pub writable: bool,
 }
 
 fn decode(raw: &str) -> String {
@@ -75,6 +76,8 @@ pub(crate) fn parse(input: &str) -> Vec<Mount> {
                 target: PathBuf::from(decode(fields[4])),
                 filesystem: extra[0].to_owned(),
                 rotational: rotational(&source),
+                writable: fields[5].split(',').any(|o| o == "rw")
+                    && extra[2].split(',').any(|o| o == "rw"),
                 source,
             })
         })

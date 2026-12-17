@@ -1,4 +1,7 @@
-use cacheshift_core::{app_class, plan, scan, Game, Inventory, Library, Plan, Profile};
+use cacheshift_core::{
+    app_class, plan, preflight, scan, Game, Inventory, Library, Plan, PreflightReport,
+    PreflightStatus, Profile,
+};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{path::PathBuf, process::ExitCode};
@@ -13,7 +16,7 @@ enum Format {
 #[command(
     name = "cacheshift",
     version,
-    about = "Read-only Linux Steam storage diagnostics (M2 preview)"
+    about = "Read-only Linux Steam storage diagnostics (M3.1 preflight preview)"
 )]
 struct Cli {
     #[arg(long, global = true)]
@@ -59,6 +62,20 @@ enum Command {
     },
     /// Generate a read-only optimization preview.
     Plan {
+        app_id: u32,
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Inspect a potential prefix relocation without creating or changing files.
+    Preflight {
         app_id: u32,
         #[arg(long, value_enum, default_value = "balanced")]
         profile: ProfileArg,
@@ -227,6 +244,37 @@ fn plan_text(p: &Plan) {
     println!("\nNo files modified. This is not an executable migration plan.");
 }
 
+fn preflight_text(report: &PreflightReport) {
+    println!("Prefix preflight: {} ({})", report.name, report.app_id);
+    println!("Status: {:?} | Plan: {} | Read-only", report.status, report.plan_decision);
+    if let Some(path) = &report.source {
+        println!("Source: {} [{}]", path.display(), mount_text(report.source_mount.as_ref()));
+    }
+    if let Some(path) = &report.target {
+        println!("Proposed target: {} [{}]", path.display(), mount_text(report.target_mount.as_ref()));
+    }
+    if let Some(tree) = &report.tree {
+        println!(
+            "Source tree: {} directories, {} regular files, {} symlinks",
+            tree.directories, tree.regular_files, tree.symlinks
+        );
+    }
+    if let Some(available) = report.available_bytes {
+        println!(
+            "Observed capacity: {:.2} GiB | Reserve: {:.2} GiB",
+            available as f64 / 1073741824.0,
+            report.reserve_bytes as f64 / 1073741824.0
+        );
+    }
+    if let Some(estimate) = report.estimated_copy_bytes {
+        println!("Estimated copy: {:.2} GiB", estimate as f64 / 1073741824.0);
+    }
+    for check in &report.checks {
+        println!("  [{:?}] {}: {}", check.state, check.code, check.detail);
+    }
+    println!("No files modified or processes stopped. No write authorization.");
+}
+
 fn select_game<'a>(
     inventory: &'a Inventory,
     app_id: u32,
@@ -244,7 +292,7 @@ fn select_game<'a>(
     }
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli) -> Result<ExitCode, String> {
     let inventory = scan(cli.steam_root.as_deref())?;
     let doctor = matches!(&cli.command, Command::Doctor);
     if matches!(cli.format, Format::Text)
@@ -315,13 +363,39 @@ fn run(cli: Cli) -> Result<(), String> {
                 plan_text(&preview);
             }
         }
+        Command::Preflight {
+            app_id,
+            profile,
+            library,
+            destination,
+            reserve_gib,
+            account,
+        } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let report = preflight(
+                &inventory,
+                game,
+                profile.into(),
+                destination,
+                reserve_gib,
+                account,
+            )?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                preflight_text(&report);
+            }
+            if report.status == PreflightStatus::Blocked {
+                return Ok(ExitCode::from(2));
+            }
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("Error: {e}");
             ExitCode::from(1)

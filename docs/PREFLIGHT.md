@@ -1,0 +1,38 @@
+# M3.1 — Read-only prefix preflight
+
+Preflight is an observation gate, not a runnable migration plan. It covers only new HDD-to-non-rotational prefix relocation candidates. Existing valid links, missing prefixes and already-fast prefixes are left alone. Known infrastructure, invalid or unconfirmed source paths, or a blocked preview are refused. GPU caches and Steam launch settings are not edited.
+
+## Interface
+
+```sh
+cacheshift preflight APP_ID --profile balanced
+cacheshift preflight APP_ID --profile balanced --format json
+```
+
+The command accepts the same destination, reserve, account and library arguments as `plan`. It refuses root and mismatched real/effective/saved/filesystem UIDs. The JSON is schema version 1 and contains a `preview_only: true` flag and `write_authorized: false` regardless of outcome.
+
+| Result | Exit code | Interpretation |
+| --- | ---: | --- |
+| not_applicable | 0 | No new prefix relocation proposed; no recursive inspection |
+| checks_passed | 0 | Implemented observational checks passed in one invocation, **not safe-to-apply authorization** |
+| blocked | 2 | A known check failed or required evidence was unavailable |
+| operational error | 1 | Unable to return a complete report, such as unavailable mount inventory |
+
+## Checks
+
+- Fresh M2 preview; standard Steam library/app identity, ordinary canonical installation and prefix paths, ordinary pfx directory.
+- No target or ancestor symlinks, no existing target, no overlapping registered library or Steam root, no historical manual backup collision. A future executor must allocate and reserve a unique backup name.
+- Source and parent owned by the current user, required owner bits and non-mutating GNU test access checks; same for the nearest destination ancestor. No root or elevation.
+- Mount identity from Linux mountinfo, supported ext4/Btrfs/XFS, observed HDD to non-rotational, mount and superblock rw flags, no nested/source mount boundaries. Target mount must agree with preview.
+- Point-in-time /proc snapshot checks visible same-user Steam and Wine/Proton process-name prefixes and selected Steam environment variable names. Uninspectable relevant processes block, exited/zombie processes may be skipped. Reports PIDs only, never environment values. No process is signaled. This heuristic is conservative and is not exclusive access or comprehensive runtime detection.
+- If the earlier checks pass, inspect the source tree using symlink metadata. Count apparent bytes conservatively, require owner readability, reject foreign ownership/device, special files and observed external regular-file hard links. Inspect literal symlink targets without recursing into them under stable path conditions; Wine drive-letter symlinks are expected.
+- Re-estimate capacity with apparent bytes + 10% + 256 MiB + the chosen reserve and fresh GNU df available bytes. This counts hard-linked names separately, which can overestimate. Recheck path identities, mounts, absence of target/known backup collision and runtime snapshot.
+- Existing data and configurations remain untouched. Read-only inspection may update filesystem-managed access timestamps.
+
+## Deferred safety gates
+
+The report does not grant write authorization. It does not check actual read/write/copy fidelity for all entries, ACLs, xattrs, immutable flags, quotas, free inodes, filesystem-specific metadata, symlink semantics after relocation or a stable byte-for-byte source snapshot. Enumeration and path-based checks are subject to races; future execution must use race-resistant path handling, verify process/mount state and source data again, handle disconnects and interruption, preserve literal symlinks and metadata, journal each step, verify copies, and retain original data. A failed check must never be bypassed by an executor. DO NOT use this report as a shell migration script.
+
+## Validation
+
+Unit tests exercise capacity limits/overflow, ordinary files, internal and external hard links, symlinks (including a link to / and a dangling link), special files, refused paths, nested/read-only mounts and mocked process evidence. Tests use disposable directories only. Real-device candidate checks, process/mount races and all write-capable operations require additional validation before implementation of apply. Follow [the test strategy](TEST-STRATEGY.md).

@@ -94,7 +94,7 @@ fn safe_destination(path: &Path) -> bool {
 
 // Only find an existing directory. No directories are created. Reject symlink
 // ancestors in the intended destination to prevent silent path redirection.
-fn existing_ancestor(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn existing_ancestor(path: &Path) -> Result<PathBuf, String> {
     if !safe_destination(path) {
         return Err("destination must be an absolute, non-root path without ..".into());
     }
@@ -143,7 +143,7 @@ fn scoped_target(game: &Game, root: &Path) -> PathBuf {
         .join("compatdata")
 }
 
-fn available(path: &Path) -> Option<u64> {
+pub(crate) fn available(path: &Path) -> Option<u64> {
     let result = Command::new("df")
         .args(["--output=avail", "-B1", "--"])
         .arg(path)
@@ -484,6 +484,7 @@ mod tests {
             source: "/dev/mock".into(),
             filesystem: "ext4".into(),
             rotational: Some(rotational),
+            writable: true,
         };
         let prefix = CachePresence {
             path: root.join("steamapps/compatdata/2694490"),

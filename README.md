@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M2 read-only planning preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M3.1 read-only prefix preflight preview. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -57,6 +57,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Existing symlink and supported literal cache launch-setting detection | Implemented, read-only |
 | Individual optimization plan and advisory destination capacity | Implemented, preview only |
 | JSON output | Implemented |
+| Read-only candidate prefix preflight | Implemented in M3.1; no write authorization |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -126,6 +127,17 @@ No files modified. This is not an executable migration plan.
 ```
 
 The existing NVMe prefix link and configured cache directories were recognized and left untouched. The historical backup's provenance and the cache settings' actual runtime usage were not assumed. The `plan` command has no apply mode.
+
+### Read-only prefix preflight
+
+```sh
+cacheshift preflight 2694490 --profile balanced
+cacheshift preflight 2694490 --profile balanced --format json
+```
+
+Preflight rebuilds a plan and checks only an eligible new HDD-to-SSD/NVMe prefix relocation. Existing links and already-fast prefixes return `not_applicable` without changing them. A candidate is checked for ordinary paths, destination conflicts, observed mount identity and writable supported filesystems, user ownership and access, visible Steam/Wine/Proton processes, and a source tree of supported entries with literal symlinks and no detected external regular-file hard links. It re-estimates capacity and rechecks mount/path identities and observable runtime activity.
+
+Exit codes: `0` for `not_applicable` or `checks_passed` (point-in-time observations only), `2` for blocked, `1` for operational errors. An uninspectable runtime or filesystem can block conservatively. Preflight never creates files, sends signals, or authorizes migration. It cannot prove exclusive access, quotas, inode availability, ACL/xattr/immutable flag support, or a consistent future copy; all must be addressed before a write-capable release. See [preflight scope and testing](docs/PREFLIGHT.md).
 
 ## Safety and privacy
 
