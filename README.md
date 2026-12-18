@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M6.2.1 observational launch application gate and runtime refinements; live Steam configuration and game-data changes remain disabled. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M6.3a journaled configuration application fixture; live Steam configuration and game-data changes remain disabled. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -286,6 +286,15 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Journaled configuration application fixture (M6.3a)
+
+`launch-commit-fixture` exercises the actual scoped staging and application
+gate against a newly generated Steam root, records durable intent/replacement/
+exchange evidence, and performs a non-destructive same-directory exchange.
+Inspect interrupted or completed fixture transactions with
+`launch-commit-inspect`. Never pass a real Steam root; live application remains
+disabled. See [generated application executor](docs/LAUNCH-COMMIT-FIXTURE.md).
 
 ### Launch application gate (M6.2)
 

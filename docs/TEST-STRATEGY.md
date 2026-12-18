@@ -85,3 +85,5 @@ M6.1 tests SHA-256, bounded record encoding/decoding, overlap checks and private
 - M6.2: pure gate state/acknowledgement tests and protected desktop identity/no-shutdown-consent tests. Run `scripts/test-launch-gate.sh SOURCE_BASE FAST_BASE` on real supported volumes to verify acknowledgement, returning library, external install move and private-data preservation. No CI or regression invokes normal Steam shutdown.
 
 - M6.2.1: synthetic process tests cover the portal mount/parent/UID checks, client wrapper versus game wrapper in the same service, missing inner client, changed ancestry and game marker refusal. The actual closed-runtime and consent-gated shutdown behaviors require renewed CachyOS validation; CI never sends a real shutdown request.
+
+- M6.3a: unit test descriptor-relative exchange identity and consent refusal; run `scripts/test-launch-commit.sh SOURCE_BASE FAST_BASE` with closed Steam on real supported volumes for the integrated production-stage/gate fixture, five journal boundaries, inspection non-mutation and intervening edit preservation. No existing Steam root accepted.

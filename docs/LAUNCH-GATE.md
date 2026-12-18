@@ -100,3 +100,5 @@ library, a simulated Steam install move, and source/stage/destination
 preservation. Runtime activity can still block a correct acknowledgement;
 rerun with Steam closed to test the ready outcome. Retain all fixtures.
 Fast destination behavior requires a real supported non-rotational mount.
+
+The next [generated-only M6.3a executor](LAUNCH-COMMIT-FIXTURE.md) consumes this gate for newly generated fixtures, then rechecks evidence under cooperative locks at the exchange boundary. Live application remains disabled.

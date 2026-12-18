@@ -1,4 +1,5 @@
 use cacheshift_core::{
+    inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus, CommitFixtureStop,
     app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
     launch_apply_check, launch_preflight, launch_preview, launch_stage, launch_stage_review, plan,
     preflight, reconcile_fixture_journal, reconcile_recovery_fixture, request_steam_shutdown,
@@ -23,6 +24,26 @@ use std::{path::PathBuf, process::ExitCode};
 enum Format {
     Text,
     Json,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CommitStopArg {
+    Intent,
+    ReplacementUnrecorded,
+    ReplacementVerified,
+    ExchangeUnrecorded,
+    Completed,
+}
+impl From<CommitStopArg> for CommitFixtureStop {
+    fn from(value: CommitStopArg) -> Self {
+        match value {
+            CommitStopArg::Intent => Self::Intent,
+            CommitStopArg::ReplacementUnrecorded => Self::ReplacementUnrecorded,
+            CommitStopArg::ReplacementVerified => Self::ReplacementVerified,
+            CommitStopArg::ExchangeUnrecorded => Self::ExchangeUnrecorded,
+            CommitStopArg::Completed => Self::Completed,
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -432,6 +453,26 @@ enum Command {
         reserve_gib: Option<u64>,
         #[arg(long)]
         account: Option<u64>,
+    },
+    /// Apply a freshly staged generated configuration only; no real Steam root is accepted.
+    LaunchCommitFixture {
+        #[arg(long)]
+        source_parent: PathBuf,
+        #[arg(long)]
+        fast_parent: PathBuf,
+        #[arg(long)]
+        approve_fixture_apply: bool,
+        #[arg(long, value_enum, default_value = "completed")]
+        stop: CommitStopArg,
+    },
+    /// Read-only reconciliation of a retained generated application fixture.
+    LaunchCommitInspect {
+        #[arg(long)]
+        source_root: PathBuf,
+        #[arg(long)]
+        stage: PathBuf,
+        #[arg(long)]
+        journal: PathBuf,
     },
     /// Generate and durably prepare a synthetic launch transaction; never switch files.
     LaunchPrepareFixture {
@@ -1177,6 +1218,18 @@ fn launch_gate_text(report: &LaunchGateReport) {
     println!("Read-only gate; no live apply authorization.");
 }
 
+fn commit_fixture_text(report: &CommitFixtureReport) {
+    println!("Generated launch commit: {:?}", report.status);
+    println!("Source root: {}", report.source_root.display());
+    println!("Stage: {}", report.stage.display());
+    println!("Journal: {}", report.journal.display());
+    println!("Retained original verified: {}", report.retained_original_verified);
+    println!("Current original verified: {}", report.current_original_verified);
+    println!("Current proposal active and verified: {}", report.current_proposal_verified);
+    println!("{}", report.detail);
+    println!("Fixture only; no live Steam changes or recovery authorization.");
+}
+
 fn run(cli: Cli) -> Result<ExitCode, String> {
     if let Command::SteamShutdown {
         approve_steam_shutdown,
@@ -1212,6 +1265,22 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 ExitCode::from(2)
             },
         );
+    }
+
+    let commit_report = match &cli.command {
+        Command::LaunchCommitFixture { source_parent, fast_parent, approve_fixture_apply, stop } => {
+            if cli.steam_root.is_some() { return Err("launch-commit-fixture accepts only new generated source; --steam-root not accepted".into()); }
+            Some(run_commit_fixture(source_parent, fast_parent, (*stop).into(), *approve_fixture_apply)?)
+        }
+        Command::LaunchCommitInspect { source_root, stage, journal } => {
+            if cli.steam_root.is_some() { return Err("launch-commit-inspect does not accept --steam-root".into()); }
+            Some(inspect_commit_fixture(source_root, stage, journal)?)
+        }
+        _ => None,
+    };
+    if let Some(report) = commit_report {
+        if matches!(cli.format, Format::Json) { json(&report)?; } else { commit_fixture_text(&report); }
+        return Ok(if report.status == CommitFixtureStatus::Completed { ExitCode::SUCCESS } else { ExitCode::from(2) });
     }
 
     let preparation_report = match &cli.command {
@@ -1593,6 +1662,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         | Command::MoveSnapshot { .. }
         | Command::MoveReview { .. }
         | Command::LaunchFixture { .. }
+        | Command::LaunchCommitFixture { .. }
+        | Command::LaunchCommitInspect { .. }
         | Command::LaunchPrepareFixture { .. }
         | Command::LaunchPrepareInspect { .. }
         | Command::CopyFixture { .. }
