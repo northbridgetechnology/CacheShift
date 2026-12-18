@@ -78,3 +78,6 @@ M5.7 tests bounded initial-environment reads and runtime status precedence, conf
 
 
 M5.8 tests all six preparation boundaries, original retained byte-for-byte, tampered/recreated payloads, record gaps and malformed records, unexpected files and nonblocking cooperative-lock conflicts. The cross-filesystem script exercises all six CLI preparation/inspection statuses on each specified volume and verifies retained file SHA-256 integrity before and after inspection, plus an intentional corruption in a generated staged file. No live Steam data, source switch or recovery writes.
+
+
+M6.1 tests SHA-256, bounded record encoding/decoding, overlap checks and private retained bundle verification including incomplete records, scoped exact patch reconstruction and tampering. The production-data staging CLI regression uses a newly generated synthetic Steam root on the HDD and separate fast destination/state on the SSD, verifies consent and no-op/refusal, mode-0700/0600 copies, current review, stale source and corrupt retained copy. It never applies changes to Steam or creates a proposed cache directory.

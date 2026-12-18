@@ -60,7 +60,7 @@ pub struct LaunchPreviewReport {
 pub(crate) struct Observation {
     pub(crate) parent: Metadata,
     pub(crate) file: Metadata,
-    text: String,
+    pub(crate) text: String,
 }
 
 fn same_identity(a: &Metadata, b: &Metadata) -> bool {
@@ -231,11 +231,22 @@ fn finish(report: &mut LaunchPreviewReport, status: LaunchPreviewStatus, reason:
     report.reason = reason.into();
 }
 
-pub fn launch_preview(
+// Private bytes never enter a serializable or public preview report.
+pub(crate) struct LaunchMaterial {
+    pub(crate) source: Observation,
+    pub(crate) proposed: String,
+    pub(crate) destination: crate::ShaderTarget,
+}
+
+pub fn launch_preview(inventory: &Inventory, game: &Game, options: ShaderPlanOptions) -> Result<LaunchPreviewReport, String> {
+    preview_with_material(inventory, game, options).map(|(report, _)| report)
+}
+
+pub(crate) fn preview_with_material(
     inventory: &Inventory,
     game: &Game,
     options: ShaderPlanOptions,
-) -> Result<LaunchPreviewReport, String> {
+) -> Result<(LaunchPreviewReport, Option<LaunchMaterial>), String> {
     let uid = preflight::current_uid()?;
     let mut report = LaunchPreviewReport {
         schema_version: 1, app_id: game.app_id, name: game.name.clone(), account: None,
@@ -259,7 +270,7 @@ pub fn launch_preview(
             != 1
     {
         report.reason = "AppID is not unique in the observed Steam installation; account launch settings apply per app, not per library.".into();
-        return Ok(report);
+        return Ok((report, None));
     }
     let initial = shader_plan(inventory, game, options.clone())?;
     report.account = initial.account;
@@ -273,13 +284,13 @@ pub fn launch_preview(
         .collect();
     let Some(account) = initial.account else {
         report.reason = "No uniquely selected account-scoped configuration; select an account or review manually.".into();
-        return Ok(report);
+        return Ok((report, None));
     };
     let before = match observe(&game.steam_root, account, uid) {
         Ok(value) => value,
         Err(reason) => {
             report.reason = reason.into();
-            return Ok(report);
+            return Ok((report, None));
         }
     };
     let fresh = shader_plan(inventory, game, options)?;
@@ -289,7 +300,7 @@ pub fn launch_preview(
             LaunchPreviewStatus::ObservationChanged,
             "Recommendation or selected account changed during observation; no patch returned.",
         );
-        return Ok(report);
+        return Ok((report, None));
     }
     let review = selected_review(&fresh);
     let mut proposals = Vec::new();
@@ -298,7 +309,7 @@ pub fn launch_preview(
             if step.status == "private_path_candidate" {
                 let (Some(variable), Some(path)) = (&step.variable, &step.proposed_path) else {
                     report.reason = "Incomplete recommendation; manual review required.".into();
-                    return Ok(report);
+                    return Ok((report, None));
                 };
                 proposals.push((variable.as_str(), path.as_path()));
             }
@@ -308,14 +319,14 @@ pub fn launch_preview(
         Ok(patch) => patch,
         Err(_) => {
             report.reason = "Scoped field or literal syntax unsupported, ambiguous or conflicts with the requested change; no patch returned.".into();
-            return Ok(report);
+            return Ok((report, None));
         }
     };
     match observe(&game.steam_root, account, uid) {
         Ok(after) if same_observation(&before, &after) => {}
         _ => {
             finish(&mut report, LaunchPreviewStatus::ObservationChanged, "Account configuration changed or became unverified during preview; no patch returned.");
-            return Ok(report);
+            return Ok((report, None));
         }
     }
     report.config_bytes_before = Some(before.text.len());
@@ -325,7 +336,7 @@ pub fn launch_preview(
         report.reason =
             "One or more explicitly requested layers need review; no partial patch returned."
                 .into();
-        return Ok(report);
+        return Ok((report, None));
     }
     report.config_bytes_after = Some(patch.text.len());
     report.outside_scope_unchanged = true;
@@ -345,7 +356,12 @@ pub fn launch_preview(
             .collect();
         finish(&mut report, LaunchPreviewStatus::PatchVerified, "In-memory scoped patch reparsed successfully; outside-scope bytes were unchanged and source was reobserved.");
     }
-    Ok(report)
+    let material = if report.status == LaunchPreviewStatus::PatchVerified {
+        Some(LaunchMaterial { source: before, proposed: patch.text, destination: fresh.destination })
+    } else {
+        None
+    };
+    Ok((report, material))
 }
 
 #[cfg(test)]

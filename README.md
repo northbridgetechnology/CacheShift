@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.8 disposable launch transaction preparation; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M6.1 private launch transaction staging; live Steam configuration and game-data changes remain disabled. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -74,6 +74,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Scoped launch patch preview | M5.6; reparse in memory, verify unaffected bytes and reobserve selected source; no write authorization |
 | Launch configuration preflight | M5.7; repeated read-only runtime, configuration, capacity and library observations; no apply |
 | Launch transaction preparation | M5.8 generated fixture only; synchronized backup/stage records, cooperative lock and read-only reconciliation |
+| Private staging of real launch config | M6.1 explicit full-account-copy consent, current scoped proposal and private retained review; no live changes |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -284,6 +285,16 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Private launch optimization staging (M6.1)
+
+```sh
+STATE=$(mktemp -d "$HOME/.local/share/cacheshift-stage.XXXXXXXX")
+chmod 700 "$STATE"
+cacheshift launch-stage APP_ID --account ACCOUNT_ID --backend vkd3d --state-parent "$STATE" --approve-private-backup
+```
+
+This explicitly approved operation creates exact full-account configuration copies and a scoped proposed patch in a separate private workspace. **These files can contain sensitive account and unrelated app settings; never upload or share them.** No active Steam configuration or game files are edited, and no cache directories are created. Review uses fresh discovery and compares the retained evidence; stale or corrupt stages do not authorize application. See [private staging](docs/LAUNCH-STAGE.md).
 
 ### Disposable launch transaction preparation (M5.8)
 

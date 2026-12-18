@@ -7,22 +7,18 @@ pub use preparation::{
     LaunchPreparationStatus, LaunchPreparationStop,
 };
 
-use crate::{keyvalues, launch, planner, preflight};
-use rustix::fs::{open, openat, renameat_with, Mode, OFlags, RenameFlags};
+use crate::{keyvalues, launch, private_workspace::{error, same_identity, same_stamp, Observed, Workspace}};
+use rustix::fs::{renameat_with, RenameFlags};
 use serde::Serialize;
-use std::{
-    fs::{self, File, Metadata, Permissions},
-    io::{Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::{fs::{self, File, Permissions}, os::unix::fs::{MetadataExt, PermissionsExt}};
 
 const ACTIVE: &str = "localconfig.vdf";
 const BACKUP: &str = "original.backup.vdf";
 const APPLY: &str = "apply.exchange.vdf";
 const RESTORE: &str = "restore.exchange.vdf";
 const CONFLICT: &str = "external-edit.exchange.vdf";
-const MAX: u64 = 8 * 1024 * 1024;
 const APP_ID: u32 = 999900001;
 const FIELD: [&str; 7] = [
     "UserLocalConfigStore",
@@ -88,169 +84,9 @@ fn edited_config(original: &str, key: &str, path: &Path) -> Result<String, Strin
     Ok(patch.text)
 }
 
-fn same_identity(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-fn same_stamp(a: &Metadata, b: &Metadata) -> bool {
-    same_identity(a, b)
-        && a.uid() == b.uid()
-        && a.gid() == b.gid()
-        && a.mode() == b.mode()
-        && a.len() == b.len()
-        && a.nlink() == b.nlink()
-        && a.mtime() == b.mtime()
-        && a.mtime_nsec() == b.mtime_nsec()
-        && a.ctime() == b.ctime()
-        && a.ctime_nsec() == b.ctime_nsec()
-}
-
-struct Observed {
-    metadata: Metadata,
-    bytes: Vec<u8>,
-}
-
-struct Workspace {
-    path: PathBuf,
-    parent: PathBuf,
-    parent_meta: Metadata,
-    directory: File,
-    uid: u32,
-}
-
-fn private_directory(meta: &Metadata, uid: u32) -> bool {
-    meta.is_dir() && meta.uid() == uid && meta.mode() & 0o7777 == 0o700
-}
-
-fn error(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
-
 impl Workspace {
     fn new(parent: &Path) -> Result<Self, String> {
         Self::new_with_prefix(parent, "cacheshift-launch.")
-    }
-
-    fn new_with_prefix(parent: &Path, prefix: &str) -> Result<Self, String> {
-        let uid = preflight::current_uid()?;
-        if planner::existing_ancestor(parent)? != parent
-            || fs::canonicalize(parent).map_err(error)? != parent
-        {
-            return Err("Select an existing canonical, private fixture parent".into());
-        }
-        let parent_meta = fs::symlink_metadata(parent).map_err(error)?;
-        if !private_directory(&parent_meta, uid) {
-            return Err("Fixture parent must be owned by the invoking user with mode 0700".into());
-        }
-        let path = tempfile::Builder::new()
-            .prefix(prefix)
-            .permissions(Permissions::from_mode(0o700))
-            .tempdir_in(parent)
-            .map_err(error)?
-            .keep();
-        let outcome = (|| {
-            let directory = File::from(
-                open(
-                    &path,
-                    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                    Mode::empty(),
-                )
-                .map_err(error)?,
-            );
-            let result = Self {
-                path: path.clone(),
-                parent: parent.to_owned(),
-                parent_meta,
-                directory,
-                uid,
-            };
-            result.guard()?;
-            Ok(result)
-        })();
-        outcome.map_err(|e: String| format!("{e}; workspace retained: {}", path.display()))
-    }
-
-    fn guard(&self) -> Result<(), String> {
-        let parent = fs::symlink_metadata(&self.parent).map_err(error)?;
-        let current = fs::symlink_metadata(&self.path).map_err(error)?;
-        let opened = self.directory.metadata().map_err(error)?;
-        if !private_directory(&parent, self.uid)
-            || !same_identity(&parent, &self.parent_meta)
-            || !private_directory(&current, self.uid)
-            || !same_identity(&current, &opened)
-            || parent.dev() != opened.dev()
-        {
-            return Err("fixture parent/workspace identity, ownership or privacy changed".into());
-        }
-        Ok(())
-    }
-
-    fn check_file(&self, meta: &Metadata) -> Result<(), String> {
-        if !meta.is_file()
-            || meta.uid() != self.uid
-            || meta.mode() & 0o7777 != 0o600
-            || meta.nlink() != 1
-            || meta.len() > MAX
-            || meta.dev() != self.directory.metadata().map_err(error)?.dev()
-        {
-            return Err(
-                "unexpected fixture file type, ownership, mode, links, size or device".into(),
-            );
-        }
-        Ok(())
-    }
-
-    fn read(&self, name: &str) -> Result<Observed, String> {
-        self.guard()?;
-        let mut file = File::from(
-            openat(
-                &self.directory,
-                name,
-                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map_err(error)?,
-        );
-        let metadata = file.metadata().map_err(error)?;
-        self.check_file(&metadata)?;
-        let mut bytes = Vec::new();
-        (&mut file)
-            .take(MAX + 1)
-            .read_to_end(&mut bytes)
-            .map_err(error)?;
-        let after = file.metadata().map_err(error)?;
-        if bytes.len() as u64 != metadata.len() || !same_stamp(&metadata, &after) {
-            return Err("fixture file changed during read".into());
-        }
-        self.guard()?;
-        Ok(Observed { metadata, bytes })
-    }
-
-    fn create(&self, name: &str, bytes: &[u8]) -> Result<Observed, String> {
-        self.guard()?;
-        if bytes.len() as u64 > MAX {
-            return Err("fixture file exceeds bound".into());
-        }
-        let mut file = File::from(
-            openat(
-                &self.directory,
-                name,
-                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::RUSR | Mode::WUSR,
-            )
-            .map_err(error)?,
-        );
-        self.check_file(&file.metadata().map_err(error)?)?;
-        file.write_all(bytes).map_err(error)?;
-        file.sync_all().map_err(error)?;
-        self.directory.sync_all().map_err(error)?;
-        let observed = self.read(name)?;
-        if observed.bytes != bytes
-            || !same_identity(&observed.metadata, &file.metadata().map_err(error)?)
-        {
-            return Err("fixture file did not verify after creation".into());
-        }
-        Ok(observed)
     }
 
     fn exchange(

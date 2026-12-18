@@ -1,13 +1,13 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
-    launch_preflight, launch_preview, plan, preflight, reconcile_fixture_journal,
+    launch_preflight, launch_preview, launch_stage, launch_stage_review, plan, preflight, reconcile_fixture_journal,
     reconcile_recovery_fixture, review_library_move, run_copy_fixture, run_launch_fixture,
     run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
     shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
     track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
     JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
-    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus,
+    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus, LaunchStageReport, LaunchStageStatus,
     Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile,
     ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
     RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison, ShaderPlan, ShaderPlanOptions,
@@ -309,6 +309,53 @@ enum Command {
     /// Repeat launch patch, runtime, library and configuration-storage observations; no write authorization.
     LaunchPreflight {
         app_id: u32,
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long, value_enum, default_value = "unknown")]
+        backend: BackendArg,
+        /// Explicitly request a candidate NVIDIA driver path if a proprietary NVIDIA driver is observed.
+        #[arg(long)]
+        nvidia: bool,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Stage private full-account backup and verified scoped proposal; never edit Steam.
+    LaunchStage {
+        app_id: u32,
+        #[arg(long)]
+        state_parent: PathBuf,
+        /// Acknowledge retention of full account configuration copies, which can contain private data.
+        #[arg(long)]
+        approve_private_backup: bool,
+
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long, value_enum, default_value = "unknown")]
+        backend: BackendArg,
+        /// Explicitly request a candidate NVIDIA driver path if a proprietary NVIDIA driver is observed.
+        #[arg(long)]
+        nvidia: bool,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Review private stage against current discovery and source; no writes.
+    LaunchStageReview {
+        app_id: u32,
+        #[arg(long)]
+        workspace: PathBuf,
+
         #[arg(long, value_enum, default_value = "balanced")]
         profile: ProfileArg,
         #[arg(long, value_enum, default_value = "unknown")]
@@ -1030,6 +1077,29 @@ fn launch_preparation_text(report: &LaunchPreparationReport) {
     println!("No live apply or recovery authorization.");
 }
 
+fn launch_stage_text(report: &LaunchStageReport) {
+    println!("Private launch stage: {} | {:?}", report.app_id, report.status);
+    if let Some(workspace) = &report.workspace {
+        println!("Workspace: {}", workspace.display());
+    }
+    if let Some(preview) = &report.preview {
+        println!("Patch preview: {:?} | {}", preview.status, preview.reason);
+        for assignment in &preview.assignments {
+            println!("Candidate only: {} = {}", assignment.variable, assignment.path.display());
+        }
+    }
+    println!("Retained copy verified: {}", report.retained_copy_verified);
+    println!("Current source verified: {}", report.current_source_verified);
+    for library in &report.unavailable_libraries {
+        println!("Unavailable library: {}", library.display());
+    }
+    println!("{}", report.detail);
+    for note in &report.notes {
+        println!("- {note}");
+    }
+    println!("No live apply or recovery authorization.");
+}
+
 fn run(cli: Cli) -> Result<ExitCode, String> {
     let preparation_report = match &cli.command {
         Command::LaunchPrepareFixture { parent, stop } => {
@@ -1676,6 +1746,57 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 report.status,
                 LaunchPreflightStatus::NotApplicable | LaunchPreflightStatus::ObservedChecksPassed
             ) {
+                return Ok(ExitCode::from(2));
+            }
+        }
+        Command::LaunchStage {
+            app_id,
+            state_parent,
+            approve_private_backup,
+            profile,
+            backend,
+            nvidia,
+            destination,
+            reserve_gib,
+            library,
+            account,
+        } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let options = ShaderPlanOptions {
+                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
+            };
+            let report = launch_stage(game, options, &state_parent, approve_private_backup)?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                launch_stage_text(&report);
+            }
+            if !matches!(report.status, LaunchStageStatus::Prepared | LaunchStageStatus::NotApplicable) {
+                return Ok(ExitCode::from(2));
+            }
+        }
+        Command::LaunchStageReview {
+            app_id,
+            workspace,
+            profile,
+            backend,
+            nvidia,
+            destination,
+            reserve_gib,
+            library,
+            account,
+        } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let options = ShaderPlanOptions {
+                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
+            };
+            let report = launch_stage_review(game, options, &workspace)?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                launch_stage_text(&report);
+            }
+            if !matches!(report.status, LaunchStageStatus::PreparedMatchesCurrent) {
                 return Ok(ExitCode::from(2));
             }
         }

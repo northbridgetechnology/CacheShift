@@ -1,14 +1,13 @@
 //! Durable preparation protocol for generated data only. There is intentionally
 //! no executable switch/apply or recovery endpoint in this module.
-use super::{
-    edited_config, error, private_directory, same_identity, Workspace, ACTIVE, BACKUP, ORIGINAL,
-};
-use crate::{launch, planner, preflight, storage, Mount};
-use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
+use super::{edited_config, Workspace, ACTIVE, BACKUP, ORIGINAL};
+use crate::{launch, private_workspace::{error, lock, open_retained, sync_parent, workspace_mount}, Mount};
+#[cfg(test)]
+use rustix::fs::{flock, FlockOperation};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    fs::{self, File, Metadata},
+    fs::{self, Metadata},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -151,99 +150,6 @@ fn payloads() -> Result<(Vec<u8>, Vec<u8>), String> {
         Path::new("/fixture/cache with spaces/vkd3d"),
     )?;
     Ok((original.into_bytes(), staged.into_bytes()))
-}
-
-fn workspace_mount(ws: &Workspace) -> Result<Mount, String> {
-    ws.guard()?;
-    let mounts = storage::read()?;
-    let parent = storage::for_path(&mounts, &ws.parent).ok_or("fixture parent mount unverified")?;
-    let workspace =
-        storage::for_path(&mounts, &ws.path).ok_or("fixture workspace mount unverified")?;
-    if parent != workspace
-        || !matches!(
-            workspace.filesystem.as_str(),
-            "ext4" | "btrfs" | "xfs" | "f2fs" | "tmpfs" | "overlay"
-        )
-        || !workspace.writable
-        || storage::stale_external_mount(&ws.path, Some(workspace))
-        || mounts
-            .iter()
-            .any(|m| m.target.starts_with(&ws.path) && m.target != workspace.target)
-    {
-        return Err("fixture mount boundary, filesystem or writability unverified".into());
-    }
-    Ok(workspace.clone())
-}
-
-fn lock(ws: &Workspace, exclusive: bool) -> Result<(), String> {
-    flock(
-        &ws.directory,
-        if exclusive {
-            FlockOperation::NonBlockingLockExclusive
-        } else {
-            FlockOperation::NonBlockingLockShared
-        },
-    )
-    .map_err(|e| format!("fixture workspace busy or cooperative lock unavailable: {e}"))?;
-    ws.guard()
-}
-
-fn sync_parent(ws: &Workspace) -> Result<(), String> {
-    let parent = File::from(
-        open(
-            &ws.parent,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(error)?,
-    );
-    if !same_identity(&parent.metadata().map_err(error)?, &ws.parent_meta) {
-        return Err("fixture parent identity changed before sync".into());
-    }
-    parent.sync_all().map_err(error)?;
-    ws.guard()
-}
-
-fn open_retained(path: &Path) -> Result<Workspace, String> {
-    let uid = preflight::current_uid()?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("invalid fixture workspace name")?;
-    let suffix = name
-        .strip_prefix(PREFIX)
-        .ok_or("not a launch-preparation fixture workspace name")?;
-    if suffix.len() != 6 || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err("invalid generated launch-preparation fixture name".into());
-    }
-    if planner::existing_ancestor(path)? != path || fs::canonicalize(path).map_err(error)? != path {
-        return Err("select an existing canonical launch-preparation fixture workspace".into());
-    }
-    let parent = path.parent().ok_or("fixture parent missing")?;
-    let parent_meta = fs::symlink_metadata(parent).map_err(error)?;
-    let directory = File::from(
-        open(
-            path,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(error)?,
-    );
-    if !private_directory(&parent_meta, uid)
-        || !private_directory(&directory.metadata().map_err(error)?, uid)
-    {
-        return Err("retained fixture and parent must be private and user-owned".into());
-    }
-    let ws = Workspace {
-        path: path.to_owned(),
-        parent: parent.to_owned(),
-        parent_meta,
-        directory,
-        uid,
-    };
-    ws.guard()?;
-    workspace_mount(&ws)?;
-    Ok(ws)
 }
 
 fn names(ws: &Workspace) -> Result<BTreeSet<String>, String> {
@@ -449,7 +355,7 @@ pub fn run_launch_preparation_fixture(
 
 /// Reobserve only a retained generated preparation fixture; no recovery writes.
 pub fn inspect_launch_preparation(path: &Path) -> Result<LaunchPreparationReport, String> {
-    let ws = open_retained(path)?;
+    let ws = open_retained(path, PREFIX)?;
     lock(&ws, false)?;
     Ok(reconcile(&ws))
 }
@@ -457,7 +363,7 @@ pub fn inspect_launch_preparation(path: &Path) -> Result<LaunchPreparationReport
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use std::{fs::File, os::unix::fs::PermissionsExt};
 
     fn workspace(parent: &Path) -> Workspace {
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).unwrap();
