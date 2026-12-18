@@ -238,7 +238,11 @@ pub(crate) struct LaunchMaterial {
     pub(crate) destination: crate::ShaderTarget,
 }
 
-pub fn launch_preview(inventory: &Inventory, game: &Game, options: ShaderPlanOptions) -> Result<LaunchPreviewReport, String> {
+pub fn launch_preview(
+    inventory: &Inventory,
+    game: &Game,
+    options: ShaderPlanOptions,
+) -> Result<LaunchPreviewReport, String> {
     preview_with_material(inventory, game, options).map(|(report, _)| report)
 }
 
@@ -357,7 +361,11 @@ pub(crate) fn preview_with_material(
         finish(&mut report, LaunchPreviewStatus::PatchVerified, "In-memory scoped patch reparsed successfully; outside-scope bytes were unchanged and source was reobserved.");
     }
     let material = if report.status == LaunchPreviewStatus::PatchVerified {
-        Some(LaunchMaterial { source: before, proposed: patch.text, destination: fresh.destination })
+        Some(LaunchMaterial {
+            source: before,
+            proposed: patch.text,
+            destination: fresh.destination,
+        })
     } else {
         None
     };

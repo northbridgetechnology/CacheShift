@@ -1,7 +1,11 @@
 //! Durable preparation protocol for generated data only. There is intentionally
 //! no executable switch/apply or recovery endpoint in this module.
 use super::{edited_config, Workspace, ACTIVE, BACKUP, ORIGINAL};
-use crate::{launch, private_workspace::{error, lock, open_retained, sync_parent, workspace_mount}, Mount};
+use crate::{
+    launch,
+    private_workspace::{error, lock, open_retained, sync_parent, workspace_mount},
+    Mount,
+};
 #[cfg(test)]
 use rustix::fs::{flock, FlockOperation};
 use serde::{Deserialize, Serialize};

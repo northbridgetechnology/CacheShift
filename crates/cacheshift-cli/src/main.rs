@@ -1,18 +1,18 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
-    launch_preflight, launch_preview, launch_stage, launch_stage_review, plan, preflight, reconcile_fixture_journal,
-    reconcile_recovery_fixture, review_library_move, run_copy_fixture, run_launch_fixture,
-    run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
+    launch_preflight, launch_preview, launch_stage, launch_stage_review, plan, preflight,
+    reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
+    run_launch_fixture, run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
     shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
     track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
     JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
-    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus, LaunchStageReport, LaunchStageStatus,
-    Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile,
-    ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
-    RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison, ShaderPlan, ShaderPlanOptions,
-    ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
-    TrackingSummary,
+    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus,
+    LaunchStageReport, LaunchStageStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport,
+    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
+    RollbackFixtureReport, RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison,
+    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
+    SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -1078,18 +1078,28 @@ fn launch_preparation_text(report: &LaunchPreparationReport) {
 }
 
 fn launch_stage_text(report: &LaunchStageReport) {
-    println!("Private launch stage: {} | {:?}", report.app_id, report.status);
+    println!(
+        "Private launch stage: {} | {:?}",
+        report.app_id, report.status
+    );
     if let Some(workspace) = &report.workspace {
         println!("Workspace: {}", workspace.display());
     }
     if let Some(preview) = &report.preview {
         println!("Patch preview: {:?} | {}", preview.status, preview.reason);
         for assignment in &preview.assignments {
-            println!("Candidate only: {} = {}", assignment.variable, assignment.path.display());
+            println!(
+                "Candidate only: {} = {}",
+                assignment.variable,
+                assignment.path.display()
+            );
         }
     }
     println!("Retained copy verified: {}", report.retained_copy_verified);
-    println!("Current source verified: {}", report.current_source_verified);
+    println!(
+        "Current source verified: {}",
+        report.current_source_verified
+    );
     for library in &report.unavailable_libraries {
         println!("Unavailable library: {}", library.display());
     }
@@ -1763,7 +1773,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             let options = ShaderPlanOptions {
-                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
+                profile: profile.into(),
+                backend: backend.into(),
+                nvidia,
+                destination,
+                reserve_gib,
+                account,
             };
             let report = launch_stage(game, options, &state_parent, approve_private_backup)?;
             if matches!(cli.format, Format::Json) {
@@ -1771,7 +1786,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             } else {
                 launch_stage_text(&report);
             }
-            if !matches!(report.status, LaunchStageStatus::Prepared | LaunchStageStatus::NotApplicable) {
+            if !matches!(
+                report.status,
+                LaunchStageStatus::Prepared | LaunchStageStatus::NotApplicable
+            ) {
                 return Ok(ExitCode::from(2));
             }
         }
@@ -1788,7 +1806,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
             let options = ShaderPlanOptions {
-                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
+                profile: profile.into(),
+                backend: backend.into(),
+                nvidia,
+                destination,
+                reserve_gib,
+                account,
             };
             let report = launch_stage_review(game, options, &workspace)?;
             if matches!(cli.format, Format::Json) {

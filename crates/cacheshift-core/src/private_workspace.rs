@@ -1,7 +1,12 @@
 //! Private, bounded, non-replacing transaction storage. No source or live edits.
 use crate::{planner, preflight, storage, Mount};
 use rustix::fs::{flock, open, openat, FlockOperation, Mode, OFlags};
-use std::{fs::{self, File, Metadata, Permissions}, io::{Read, Write}, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
+use std::{
+    fs::{self, File, Metadata, Permissions},
+    io::{Read, Write},
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
 pub(crate) const MAX: u64 = 8 * 1024 * 1024;
 
 pub(crate) fn same_identity(a: &Metadata, b: &Metadata) -> bool {
@@ -59,7 +64,9 @@ impl Workspace {
         }
         let parent_meta = fs::symlink_metadata(parent).map_err(error)?;
         if !private_directory(&parent_meta, uid) {
-            return Err("Transaction parent must be owned by the invoking user with mode 0700".into());
+            return Err(
+                "Transaction parent must be owned by the invoking user with mode 0700".into(),
+            );
         }
         let path = tempfile::Builder::new()
             .prefix(prefix)
@@ -268,4 +275,3 @@ pub(crate) fn open_retained(path: &Path, prefix: &str) -> Result<Workspace, Stri
     workspace_mount(&ws)?;
     Ok(ws)
 }
-

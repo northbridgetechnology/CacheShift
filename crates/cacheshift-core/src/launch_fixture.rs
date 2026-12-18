@@ -7,12 +7,18 @@ pub use preparation::{
     LaunchPreparationStatus, LaunchPreparationStop,
 };
 
-use crate::{keyvalues, launch, private_workspace::{error, same_identity, same_stamp, Observed, Workspace}};
+use crate::{
+    keyvalues, launch,
+    private_workspace::{error, same_identity, same_stamp, Observed, Workspace},
+};
 use rustix::fs::{renameat_with, RenameFlags};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(test)]
-use std::{fs::{self, File, Permissions}, os::unix::fs::{MetadataExt, PermissionsExt}};
+use std::{
+    fs::{self, File, Permissions},
+    os::unix::fs::{MetadataExt, PermissionsExt},
+};
 
 const ACTIVE: &str = "localconfig.vdf";
 const BACKUP: &str = "original.backup.vdf";

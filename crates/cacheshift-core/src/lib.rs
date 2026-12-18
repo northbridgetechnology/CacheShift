@@ -7,11 +7,11 @@ mod launch;
 mod launch_fixture;
 mod launch_preflight;
 mod launch_preview;
+mod launch_stage;
 mod library_move;
 mod planner;
 mod preflight;
 mod private_workspace;
-mod launch_stage;
 mod shader;
 mod shader_plan;
 mod shader_runtime;
@@ -37,10 +37,10 @@ pub use launch_fixture::{
     LaunchPreparationStatus, LaunchPreparationStop,
 };
 pub use launch_preflight::{launch_preflight, LaunchPreflightReport, LaunchPreflightStatus};
-pub use launch_stage::{launch_stage, launch_stage_review, LaunchStageReport, LaunchStageStatus};
 pub use launch_preview::{
     launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus,
 };
+pub use launch_stage::{launch_stage, launch_stage_review, LaunchStageReport, LaunchStageStatus};
 pub use library_move::{
     capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus,
     PrefixContinuity,
