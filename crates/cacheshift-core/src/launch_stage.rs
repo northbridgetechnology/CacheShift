@@ -1,7 +1,10 @@
 //! Private production-data staging. No source, Steam, or cache mutation.
 //! Never trust imported transaction paths as paths to open.
 mod commit_fixture;
-pub use commit_fixture::{inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus, CommitFixtureStop};
+pub use commit_fixture::{
+    inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus,
+    CommitFixtureStop,
+};
 
 use crate::{
     launch_preview::{self, LaunchMaterial},

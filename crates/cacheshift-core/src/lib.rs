@@ -40,7 +40,10 @@ pub use launch_preflight::{launch_preflight, LaunchPreflightReport, LaunchPrefli
 pub use launch_preview::{
     launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus,
 };
-pub use launch_stage::{inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus, CommitFixtureStop};
+pub use launch_stage::{
+    inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus,
+    CommitFixtureStop,
+};
 pub use launch_stage::{
     launch_apply_check, launch_stage, launch_stage_review, LaunchGateReport, LaunchGateStatus,
     LaunchStageReport, LaunchStageStatus,

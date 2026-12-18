@@ -1,20 +1,20 @@
 use cacheshift_core::{
-    inspect_commit_fixture, run_commit_fixture, CommitFixtureReport, CommitFixtureStatus, CommitFixtureStop,
-    app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
-    launch_apply_check, launch_preflight, launch_preview, launch_stage, launch_stage_review, plan,
-    preflight, reconcile_fixture_journal, reconcile_recovery_fixture, request_steam_shutdown,
-    review_library_move, run_copy_fixture, run_launch_fixture, run_launch_preparation_fixture,
-    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, runtime_check, scan,
-    shader_compare, shader_plan, shader_report, shader_runtime, shader_snapshot, track_add,
-    track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
-    GraphicsBackend, Inventory, JournalReport, JournalStage, LaunchFixtureScenario,
-    LaunchFixtureStatus, LaunchGateReport, LaunchGateStatus, LaunchPreflightStatus,
-    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus,
-    LaunchStageReport, LaunchStageStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport,
-    PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
-    RollbackFixtureReport, RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison,
-    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SteamShutdownStatus,
-    SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
+    app_class, capture_move_baseline, inspect_commit_fixture, inspect_fixture_journal,
+    inspect_launch_preparation, launch_apply_check, launch_preflight, launch_preview, launch_stage,
+    launch_stage_review, plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture,
+    request_steam_shutdown, review_library_move, run_commit_fixture, run_copy_fixture,
+    run_launch_fixture, run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
+    run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
+    shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
+    track_review, CommitFixtureReport, CommitFixtureStatus, CommitFixtureStop, CopyFixtureReport,
+    FixtureStop, Game, GraphicsBackend, Inventory, JournalReport, JournalStage,
+    LaunchFixtureScenario, LaunchFixtureStatus, LaunchGateReport, LaunchGateStatus,
+    LaunchPreflightStatus, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop,
+    LaunchPreviewStatus, LaunchStageReport, LaunchStageStatus, Library, MoveReview, MoveStatus,
+    Plan, PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, RuntimeStatus,
+    ShaderComparison, ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport,
+    SteamShutdownStatus, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -1223,9 +1223,18 @@ fn commit_fixture_text(report: &CommitFixtureReport) {
     println!("Source root: {}", report.source_root.display());
     println!("Stage: {}", report.stage.display());
     println!("Journal: {}", report.journal.display());
-    println!("Retained original verified: {}", report.retained_original_verified);
-    println!("Current original verified: {}", report.current_original_verified);
-    println!("Current proposal active and verified: {}", report.current_proposal_verified);
+    println!(
+        "Retained original verified: {}",
+        report.retained_original_verified
+    );
+    println!(
+        "Current original verified: {}",
+        report.current_original_verified
+    );
+    println!(
+        "Current proposal active and verified: {}",
+        report.current_proposal_verified
+    );
     println!("{}", report.detail);
     println!("Fixture only; no live Steam changes or recovery authorization.");
 }
@@ -1268,19 +1277,45 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     }
 
     let commit_report = match &cli.command {
-        Command::LaunchCommitFixture { source_parent, fast_parent, approve_fixture_apply, stop } => {
-            if cli.steam_root.is_some() { return Err("launch-commit-fixture accepts only new generated source; --steam-root not accepted".into()); }
-            Some(run_commit_fixture(source_parent, fast_parent, (*stop).into(), *approve_fixture_apply)?)
+        Command::LaunchCommitFixture {
+            source_parent,
+            fast_parent,
+            approve_fixture_apply,
+            stop,
+        } => {
+            if cli.steam_root.is_some() {
+                return Err("launch-commit-fixture accepts only new generated source; --steam-root not accepted".into());
+            }
+            Some(run_commit_fixture(
+                source_parent,
+                fast_parent,
+                (*stop).into(),
+                *approve_fixture_apply,
+            )?)
         }
-        Command::LaunchCommitInspect { source_root, stage, journal } => {
-            if cli.steam_root.is_some() { return Err("launch-commit-inspect does not accept --steam-root".into()); }
+        Command::LaunchCommitInspect {
+            source_root,
+            stage,
+            journal,
+        } => {
+            if cli.steam_root.is_some() {
+                return Err("launch-commit-inspect does not accept --steam-root".into());
+            }
             Some(inspect_commit_fixture(source_root, stage, journal)?)
         }
         _ => None,
     };
     if let Some(report) = commit_report {
-        if matches!(cli.format, Format::Json) { json(&report)?; } else { commit_fixture_text(&report); }
-        return Ok(if report.status == CommitFixtureStatus::Completed { ExitCode::SUCCESS } else { ExitCode::from(2) });
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            commit_fixture_text(&report);
+        }
+        return Ok(if report.status == CommitFixtureStatus::Completed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
     }
 
     let preparation_report = match &cli.command {
