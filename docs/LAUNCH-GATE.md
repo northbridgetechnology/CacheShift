@@ -50,12 +50,25 @@ behave differently; the bounded launcher wait and independent runtime recheck
 are not guarantees of closure. RequestPending/RequestSent are not proof of
 runtime clearance. No approved shutdown command is run by any regression.
 
+M6.2.1 adds a special check for the native client pressure-vessel helper
+observed on CachyOS. A pv-adverb is accepted **for shutdown-request selection
+only** if its exact known executable, regular-file metadata, non-game
+environment, same-user scope and process ancestry place it between an outer
+and an inner native Steam client. A game wrapper in the same service does
+not qualify. Every active process must be classified, and the active identities
+must match a fresh recheck; the refusal includes unconfirmed PIDs. This is
+not runtime clearance and no helper process is killed.
+
 Runtime observation adds narrow corroboration of protected KDE compositor,
 KDE authorization agent and document-portal FUSE helper identities using
 expected UID, package path/invocation, service cgroup, ancestry and stable
 process identity. Only denied environment reads are considered; an observed
 gaming marker still blocks. Unknown/mismatched processes stay unknown, and
-no name-only exception or elevation is used. This remains a heuristic,
+no name-only exception or elevation is used. For the privileged document
+portal helper, M6.2.1 permits a bare fusermount3 argv0 only with a root-owned
+setuid package, matching real/effective/saved/filesystem UIDs, exact expected
+service and verified direct portal parent, expected document mount argument,
+and exact visible fuse.portal mount. No other FUSE process qualifies. This remains a heuristic,
 not authentication or a guarantee against concurrent processes.
 
 ## Outcomes

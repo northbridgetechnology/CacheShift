@@ -296,6 +296,42 @@ fn trusted_system_executable(path: &Path, candidates: &[&str]) -> bool {
     })
 }
 
+// The setuid FUSE helper may be invoked using a bare argv0, while its
+// executable link and environment are protected from the real user. Only
+// allow that corroboration for the portal's narrowly scoped privileged child.
+fn trusted_portal_fuse(path: &Path, candidates: &[&str]) -> bool {
+    if candidates != ["/usr/bin/fusermount3"] {
+        return false;
+    }
+    let Ok(package) = fs::canonicalize("/usr/bin/fusermount3") else {
+        return false;
+    };
+    if !package.starts_with("/usr") || !fs::metadata(&package).is_ok_and(|m| {
+        m.is_file() && m.uid() == 0 && m.mode() & 0o4022 == 0o4000
+    }) {
+        return false;
+    }
+    let Some(args) = bounded_args(path) else { return false; };
+    if !args.first().is_some_and(|a| a == b"fusermount3" || a == b"/usr/bin/fusermount3") {
+        return false;
+    }
+    match fs::read_link(path.join("exe")) {
+        Ok(exe) => exe == package,
+        Err(e) => e.kind() == ErrorKind::PermissionDenied,
+    }
+}
+
+fn portal_mount_observed(proc: &Path, uid: u32) -> bool {
+    let target = format!("/run/user/{uid}/doc");
+    fs::read_to_string(proc.join("self/mountinfo")).is_ok_and(|raw| {
+        // Verify the exact visible document mount, without traversing it.
+        let mounts: Vec<_> = storage::parse(&raw).into_iter()
+            .filter(|m| m.target == Path::new(&target)).collect();
+        mounts.len() == 1 && mounts[0].filesystem == "fuse.portal"
+            && mounts[0].source == "portal"
+    })
+}
+
 fn user_manager_ancestry(proc: &Path, status: &str, uid: u32) -> bool {
     let mut parent = status_field(status, "PPid:").and_then(|s| s.parse::<u32>().ok());
     for _ in 0..8 {
@@ -366,12 +402,13 @@ fn protected_desktop_process(
             // Require the document portal as the direct same-user parent,
             // precise service scope, and the portal's specific mount argument.
             let portal = "xdg-document-portal.service";
-            let matching_uid = ids.is_some_and(|v| v[0] == uid && v[1] == 0);
+            let matching_uid = ids == Some([uid, 0, 0, 0]);
             let mount_arg = format!("/run/user/{uid}/doc");
             let parent = status_field(status, "PPid:").and_then(|v| v.parse::<u32>().ok());
             matching_uid
                 && exact_user_service(path, uid, "session.slice", portal)
                 && trusted(path, &["/usr/bin/fusermount3"])
+                && portal_mount_observed(proc, uid)
                 && bounded_args(path)
                     .is_some_and(|args| args.iter().any(|arg| arg == mount_arg.as_bytes()))
                 && parent.is_some_and(|pid| {
@@ -380,6 +417,7 @@ fn protected_desktop_process(
                         return false;
                     };
                     uids(&pstatus) == Some([uid; 4])
+                        && status_field(&pstatus, "Name:") == Some("xdg-document-po")
                         && exact_user_service(&parent, uid, "session.slice", portal)
                         && trusted(
                             &parent,
@@ -584,7 +622,11 @@ fn runtime_snapshot_with(
                             &path,
                             &status,
                             uid,
-                            trusted_system_executable,
+                            |p, candidates| if candidates == ["/usr/bin/fusermount3"] {
+                                trusted_portal_fuse(p, candidates)
+                            } else {
+                                trusted_system_executable(p, candidates)
+                            },
                         )) =>
             {
                 protected.push(pid);
@@ -632,22 +674,109 @@ fn client_executable(root: &Path, exe: &Path) -> bool {
         && !exe.starts_with(root.join("steamapps"))
 }
 
-fn native_client_observed(proc: &Path, root: &Path, uid: u32, pids: &[u32]) -> bool {
-    pids.iter().any(|pid| {
-        let path = proc.join(pid.to_string());
-        let Ok(status) = fs::read_to_string(path.join("status")) else {
-            return false;
-        };
-        if uids(&status) != Some([uid; 4]) || status_field(&status, "Name:") != Some("steam") {
-            return false;
-        }
-        let Ok(exe) = fs::read_link(path.join("exe")) else {
-            return false;
-        };
-        client_executable(root, &exe)
-            && exe.file_name().is_some_and(|name| name == "steam")
-            && proc_start_time(&path).is_some()
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClientProcess {
+    pid: u32,
+    parent: u32,
+    start: u64,
+    name: String,
+    exe: PathBuf,
+    cgroup: String,
+}
+
+// This snapshot is separate from the runtime gate: client-only classification
+// only controls whether to request normal Steam exit, never apply clearance.
+fn client_process(proc: &Path, pid: u32, uid: u32) -> Option<ClientProcess> {
+    let path = proc.join(pid.to_string());
+    let start = proc_start_time(&path)?;
+    let status = fs::read_to_string(path.join("status")).ok()?;
+    if uids(&status) != Some([uid; 4]) {
+        return None;
+    }
+    let evidence = ClientProcess {
+        pid,
+        start,
+        parent: status_field(&status, "PPid:")?.parse().ok()?,
+        name: status_field(&status, "Name:")?.to_owned(),
+        exe: fs::read_link(path.join("exe")).ok()?,
+        cgroup: fs::read_to_string(path.join("cgroup")).ok()?,
+    };
+    if evidence.cgroup.is_empty() || proc_start_time(&path) != Some(start) {
+        return None;
+    }
+    Some(evidence)
+}
+
+fn native_steam(root: &Path, process: &ClientProcess) -> bool {
+    process.name == "steam" && client_executable(root, &process.exe)
+        && process.exe.file_name().is_some_and(|n| n == "steam")
+}
+
+fn has_game_marker(bytes: &[u8]) -> bool {
+    bytes.split(|b| *b == 0).any(|entry| {
+        entry.starts_with(b"STEAM_COMPAT_APP_ID=")
+            || entry.starts_with(b"STEAM_COMPAT_DATA_PATH=")
+            || [b"SteamAppId=".as_slice(), b"SteamGameId=".as_slice()].iter().any(|key| {
+                entry.strip_prefix(*key).is_some_and(|v| v != b"0")
+            })
     })
+}
+
+fn trusted_client_wrapper(proc: &Path, wrapper: &ClientProcess, uid: u32) -> bool {
+    let path = proc.join(wrapper.pid.to_string());
+    // This is an executable link in the process's own namespace, not a
+    // pathname to launch on the host. Require the exact observed runtime
+    // executable and a safe regular mode on its kernel-resolved file.
+    wrapper.exe == Path::new("/usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb")
+        && fs::metadata(path.join("exe")).is_ok_and(|m| {
+            m.is_file() && (m.uid() == 0 || m.uid() == uid)
+                && m.mode() & 0o022 == 0 && m.mode() & 0o111 != 0
+        })
+        && read_bounded_environment(&path.join("environ")).is_ok_and(|e| !has_game_marker(&e))
+}
+
+fn client_wrapper_tree(proc: &Path, root: &Path, uid: u32, wrapper: &ClientProcess,
+    processes: &[ClientProcess]) -> bool {
+    // A client pv-adverb sits between an outer native Steam client and an
+    // inner native Steam client. A game pressure-vessel wrapper is NOT
+    // allowed merely because it is in Steam's service cgroup.
+    if !processes.iter().any(|p| p.parent == wrapper.pid
+        && p.cgroup == wrapper.cgroup && p.start >= wrapper.start && native_steam(root, p)) {
+        return false;
+    }
+    let mut parent = wrapper.parent;
+    let mut child_start = wrapper.start;
+    for _ in 0..16 {
+        if parent <= 1 { return false; }
+        let Some(p) = client_process(proc, parent, uid) else { return false; };
+        if p.cgroup != wrapper.cgroup || p.start > child_start { return false; }
+        if native_steam(root, &p) && processes.contains(&p) { return true; }
+        child_start = p.start;
+        parent = p.parent;
+    }
+    false
+}
+
+fn shutdown_client_snapshot(proc: &Path, root: &Path, uid: u32, pids: &[u32],
+    trust_wrapper: impl Fn(&Path, &ClientProcess, u32) -> bool,
+) -> Result<Vec<ClientProcess>, Vec<u32>> {
+    let processes: Vec<_> = pids.iter().filter_map(|pid| client_process(proc, *pid, uid)).collect();
+    let unconfirmed: Vec<_> = pids.iter().copied().filter(|pid| {
+        let Some(process) = processes.iter().find(|p| p.pid == *pid) else { return true; };
+        let ordinary = matches!(process.name.as_str(),
+            "steam" | "steamwebhelper" | "steam-runtime-l" | "steam-runtime-s")
+            && client_executable(root, &process.exe);
+        !(ordinary || (process.name == "pv-adverb"
+            && trust_wrapper(proc, process, uid)
+            && client_wrapper_tree(proc, root, uid, process, &processes)))
+    }).collect();
+    if !unconfirmed.is_empty() {
+        return Err(unconfirmed);
+    }
+    if !processes.iter().any(|p| native_steam(root, p)) {
+        return Err(pids.to_vec());
+    }
+    Ok(processes)
 }
 
 /// Send only Steam's normal native shutdown request, with explicit consent.
@@ -671,36 +800,29 @@ pub fn request_steam_shutdown(approved: bool) -> Result<SteamShutdownReport, Str
     } else if before.status == RuntimeStatus::Active {
         let inventory = crate::scan(None)?;
         let proc = Path::new("/proc");
-        // Refuse known compatibility-runtime identities. Native Steam and
-        // helper processes can still have Steam markers; user consent attests
-        // that games have been exited and pending work saved.
-        let known_client =
-            native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids);
-        let game_runtime = before.active_pids.iter().any(|pid| {
-            let path = proc.join(pid.to_string());
-            fs::read_to_string(path.join("status"))
-                .ok()
-                .and_then(|s| status_field(&s, "Name:").map(str::to_owned))
-                .is_none_or(|n| {
-                    let n = n.to_ascii_lowercase();
-                    !matches!(
-                        n.as_str(),
-                        "steam" | "steamwebhelper" | "steam-runtime-l" | "steam-runtime-s"
-                    ) || !fs::read_link(path.join("exe"))
-                        .is_ok_and(|p| client_executable(&inventory.steam_root, &p))
-                })
-        });
+        let initial = shutdown_client_snapshot(proc, &inventory.steam_root, uid, &before.active_pids, trusted_client_wrapper);
         let launcher = Path::new("/usr/bin/steam");
         let trusted_launcher = fs::canonicalize(launcher).is_ok_and(|p| {
-            p.starts_with("/usr")
-                && fs::metadata(p)
-                    .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
+            p.starts_with("/usr") && fs::metadata(p)
+                .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
         });
-        if known_client
-            && !game_runtime
-            && trusted_launcher
-            && native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids)
-        {
+        // Re-enumerate matching PIDs and their exact process identities just
+        // before invoking the launcher. A newly observed game or process
+        // churn requires a fresh explicit request.
+        let latest = runtime_check()?;
+        let repeated = shutdown_client_snapshot(proc, &inventory.steam_root, uid, &latest.active_pids, trusted_client_wrapper);
+        let ready = initial.as_ref().is_ok_and(|first| repeated.as_ref() == Ok(first))
+            && latest.status == RuntimeStatus::Active && trusted_launcher;
+        if let Err(pids) = &initial {
+            detail = format!("Native client-only shutdown not corroborated (PIDs: {pids:?}); no command sent. Exit Steam normally in its UI.");
+        } else if let Err(pids) = &repeated {
+            detail = format!("Native client-only recheck not corroborated (PIDs: {pids:?}); no command sent. Exit Steam normally in its UI.");
+        } else if !trusted_launcher {
+            detail = "Trusted native launcher unavailable; no command sent. Exit Steam normally in its UI.".into();
+        } else if !ready {
+            detail = "Native client process identities changed during shutdown review; no command sent. Retry after Steam settles or exit normally in its UI.".into();
+        }
+        if ready {
             match Command::new(launcher)
                 .arg("-shutdown")
                 .stdin(Stdio::null())
@@ -1245,6 +1367,106 @@ mod tests {
         assert!(!protected_desktop_process(
             proc, &path, &changed, 1000, trusted
         ));
+    }
+
+    #[test]
+    fn portal_helper_requires_exact_mount_and_parent_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proc = tmp.path();
+        protected_session_fixture(proc);
+        let parent = proc.join("3813");
+        let helper = proc.join("3825");
+        let scope = "0::/user.slice/user-1000.slice/user@1000.service/session.slice/xdg-document-portal.service
+";
+        for path in [&parent, &helper] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("cgroup"), scope).unwrap();
+        }
+        fs::create_dir(proc.join("self")).unwrap();
+        let mounts = proc.join("self/mountinfo");
+        let mount = "52 40 0:44 / /run/user/1000/doc rw,nosuid,nodev - fuse.portal portal rw,user_id=1000,group_id=1000
+";
+        fs::write(&mounts, mount).unwrap();
+        fs::write(parent.join("status"), "Name:	xdg-document-po
+State:	S
+PPid:	3187
+Uid:	1000 1000 1000 1000
+").unwrap();
+        let status = "Name:	fusermount3
+State:	S
+PPid:	3813
+Uid:	1000 0 0 0
+";
+        fs::write(helper.join("status"), status).unwrap();
+        fs::write(helper.join("stat"), format!("3825 (fusermount3) S {} 100", ["0"; 18].join(" "))).unwrap();
+        fs::write(helper.join("cmdline"), b"fusermount3\0--\0/run/user/1000/doc\0").unwrap();
+        let trusted = |path: &Path, candidates: &[&str]| {
+            (path == helper && candidates == ["/usr/bin/fusermount3"])
+                || (path == parent && candidates.contains(&"/usr/lib/xdg-document-portal"))
+        };
+        assert!(protected_desktop_process(proc, &helper, status, 1000, trusted));
+        fs::write(&mounts, mount.replace("fuse.portal", "fuse.sshfs")).unwrap();
+        assert!(!protected_desktop_process(proc, &helper, status, 1000, trusted));
+        fs::write(&mounts, mount).unwrap();
+        fs::write(helper.join("cmdline"), b"fusermount3\0--\0/run/user/1000/other\0").unwrap();
+        assert!(!protected_desktop_process(proc, &helper, status, 1000, trusted));
+        fs::write(helper.join("cmdline"), b"fusermount3\0--\0/run/user/1000/doc\0").unwrap();
+        fs::write(parent.join("cgroup"), "0::/other.scope
+").unwrap();
+        assert!(!protected_desktop_process(proc, &helper, status, 1000, trusted));
+        fs::write(parent.join("cgroup"), scope).unwrap();
+        let wrong_uid = status.replace("1000 0 0 0", "1000 0 1000 1000");
+        fs::write(helper.join("status"), &wrong_uid).unwrap();
+        assert!(!protected_desktop_process(proc, &helper, &wrong_uid, 1000, trusted));
+    }
+
+    #[test]
+    fn shutdown_client_wrapper_requires_outer_and_inner_native_steam() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let proc = tmp.path();
+        let root = Path::new("/home/test/Steam");
+        let scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-steam@fixture.service
+";
+        let make = |pid: u32, parent: u32, name: &str, exe: &Path| {
+            let path = proc.join(pid.to_string());
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("status"), format!("Name:	{name}
+State:	S
+PPid:	{parent}
+Uid:	1000 1000 1000 1000
+")).unwrap();
+            fs::write(path.join("stat"), format!("{pid} ({name}) S {} {pid}", ["0"; 18].join(" "))).unwrap();
+            fs::write(path.join("cgroup"), scope).unwrap();
+            symlink(exe, path.join("exe")).unwrap();
+        };
+        make(10, 2, "steam", &root.join("steamrt64/steam"));
+        make(11, 10, "bwrap", Path::new("/usr/bin/bwrap"));
+        make(12, 11, "pv-adverb", Path::new("/usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb"));
+        make(13, 12, "steam", &root.join("steamrt64/steam"));
+        make(14, 13, "steamwebhelper", &root.join("steamrt64/steamwebhelper"));
+        make(15, 13, "pv-adverb", Path::new("/usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb"));
+        let trust = |_: &Path, _: &ClientProcess, _: u32| true;
+        assert!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 13, 14], trust).is_ok());
+        // A game wrapper in the identical cgroup, even with the same binary,
+        // lacks the inner native Steam process and must prevent a request.
+        assert_eq!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 13, 14, 15], trust).unwrap_err(), vec![15]);
+        assert_eq!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 13, 14], |_, _, _| false).unwrap_err(), vec![12]);
+        fs::write(proc.join("11/cgroup"), "0::/other.scope
+").unwrap();
+        assert_eq!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 13, 14], trust).unwrap_err(), vec![12]);
+        fs::write(proc.join("11/cgroup"), scope).unwrap();
+        assert!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 14], trust).is_err());
+        assert!(shutdown_client_snapshot(proc, root, 1000, &[10, 12, 13, 14, 999], trust).is_err());
+    }
+
+    #[test]
+    fn wrapper_marker_check_refuses_game_or_compatibility_ids() {
+        assert!(!has_game_marker(b"SteamAppId=0\0SteamGameId=0\0HOME=/home/user\0"));
+        assert!(has_game_marker(b"SteamAppId=2694490\0"));
+        assert!(has_game_marker(b"SteamGameId=\0"));
+        assert!(has_game_marker(b"STEAM_COMPAT_DATA_PATH=/example\0"));
+        assert!(has_game_marker(b"STEAM_COMPAT_APP_ID=0\0"));
     }
 
     #[test]
