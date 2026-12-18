@@ -42,3 +42,5 @@
 
 - M5.5 real-host validation: 87 tests, formatting and strict Clippy passed on CachyOS; all eight ext4 HDD/Btrfs NVMe launch fixtures returned their expected statuses. Completed cases restored exact original bytes; both simulated intervening app edits were retained without rollback.
 - M5.6 preview: connect fresh shader recommendations to shared pure scoped launch patching, including absent LaunchOptions within an existing unique app object; bounded owned regular-file observations, byte verification and reparse, account/path/decision rechecks, redacted output and refusal of observed duplicate installations or partial requested-layer patches. No live writes, backups or runtime clearance.
+
+- M5.6 CachyOS validation: 92 tests, formatting and strict Clippy passed; real PoE2 returned NoChangesProposed with source reobserved unchanged and equal 103,703-byte configuration sizes. Synthetic integration stopped at the first account-config guard despite a VKD3D path candidate; refine redacted guard diagnostics and explicitly create/verify private fixture permissions before repeating. No live safety checks relaxed.

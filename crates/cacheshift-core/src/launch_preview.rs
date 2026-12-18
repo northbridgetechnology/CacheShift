@@ -84,18 +84,39 @@ fn same_observation(a: &Observation, b: &Observation) -> bool {
     same_identity(&a.parent, &b.parent) && same_stamp(&a.file, &b.file) && a.text == b.text
 }
 
-fn acceptable_parent(meta: &Metadata, uid: u32) -> bool {
-    meta.is_dir() && meta.uid() == uid && meta.mode() & 0o022 == 0
+fn check_parent(meta: &Metadata, uid: u32) -> Result<(), &'static str> {
+    if !meta.is_dir() {
+        return Err("Account config directory is not an ordinary directory.");
+    }
+    if meta.uid() != uid {
+        return Err("Account config directory is not owned by the invoking user.");
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err("Account config directory is writable by group or others.");
+    }
+    Ok(())
 }
 
-fn acceptable_file(meta: &Metadata, uid: u32, parent: &Metadata) -> bool {
-    meta.is_file()
-        && meta.uid() == uid
-        && meta.nlink() == 1
-        && meta.mode() & 0o7022 == 0
-        && meta.mode() & 0o400 != 0
-        && meta.dev() == parent.dev()
-        && meta.len() <= MAX_BYTES
+fn check_file(meta: &Metadata, uid: u32, parent: &Metadata) -> Result<(), &'static str> {
+    if !meta.is_file() {
+        return Err("Account configuration is not an ordinary regular file.");
+    }
+    if meta.uid() != uid {
+        return Err("Account configuration is not owned by the invoking user.");
+    }
+    if meta.nlink() != 1 {
+        return Err("Account configuration has an unexpected hard-link count.");
+    }
+    if meta.mode() & 0o7022 != 0 || meta.mode() & 0o400 == 0 {
+        return Err("Account configuration has unsafe permissions or lacks owner read access.");
+    }
+    if meta.dev() != parent.dev() {
+        return Err("Account configuration crosses a filesystem boundary.");
+    }
+    if meta.len() > MAX_BYTES {
+        return Err("Account configuration exceeds the bounded read limit.");
+    }
+    Ok(())
 }
 
 fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static str> {
@@ -104,12 +125,12 @@ fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static 
         .join(account.to_string())
         .join("config");
     let file_path = parent_path.join(CONFIG);
-    let unverified =
-        "Account configuration is missing, unsafe, too large, unreadable or unverified.";
+    let unverified = "Account configuration could not be opened, read or reobserved.";
     if planner::existing_ancestor(&parent_path).ok().as_ref() != Some(&parent_path) {
-        return Err(unverified);
+        return Err("Account config directory is missing or has an unsafe ancestor.");
     }
     let parent = fs::symlink_metadata(&parent_path).map_err(|_| unverified)?;
+    check_parent(&parent, uid)?;
     let directory = File::from(
         open(
             &parent_path,
@@ -119,16 +140,12 @@ fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static 
         .map_err(|_| unverified)?,
     );
     let opened = directory.metadata().map_err(|_| unverified)?;
-    if !acceptable_parent(&parent, uid)
-        || !same_identity(&parent, &opened)
-        || !acceptable_parent(&opened, uid)
-    {
-        return Err(unverified);
+    check_parent(&opened, uid)?;
+    if !same_identity(&parent, &opened) {
+        return Err("Account config directory identity changed during open.");
     }
     let named = fs::symlink_metadata(&file_path).map_err(|_| unverified)?;
-    if !acceptable_file(&named, uid, &parent) {
-        return Err(unverified);
-    }
+    check_file(&named, uid, &parent)?;
     let mut file = File::from(
         openat(
             &directory,
@@ -139,8 +156,9 @@ fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static 
         .map_err(|_| unverified)?,
     );
     let before = file.metadata().map_err(|_| unverified)?;
-    if !acceptable_file(&before, uid, &parent) || !same_stamp(&named, &before) {
-        return Err(unverified);
+    check_file(&before, uid, &parent)?;
+    if !same_stamp(&named, &before) {
+        return Err("Account configuration identity or metadata changed during open.");
     }
     let mut bytes = Vec::new();
     (&mut file)
@@ -154,7 +172,7 @@ fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static 
         || !same_stamp(&before, &after)
         || !same_stamp(&before, &named_after)
         || !same_identity(&parent, &parent_after)
-        || !acceptable_parent(&parent_after, uid)
+        || check_parent(&parent_after, uid).is_err()
         || planner::existing_ancestor(&parent_path).ok().as_ref() != Some(&parent_path)
     {
         return Err("Account configuration or its directory changed during observation.");
@@ -445,6 +463,25 @@ mod tests {
             &before,
             &observe(&root, 123, uid).unwrap()
         ));
+    }
+
+    #[test]
+    fn reports_unsafe_directory_permissions_without_reading_config_values() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let parent = root.join("userdata/123/config");
+        fs::create_dir_all(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o777)).unwrap();
+        let file = parent.join(CONFIG);
+        fs::write(&file, ROOT).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let uid = fs::metadata(&file).unwrap().uid();
+        assert_eq!(
+            observe(&root, 123, uid).err(),
+            Some("Account config directory is writable by group or others.")
+        );
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(observe(&root, 123, uid).is_ok());
     }
 
     #[test]

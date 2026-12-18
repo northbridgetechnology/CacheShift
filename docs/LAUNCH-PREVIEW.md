@@ -27,3 +27,5 @@ bash scripts/test-launch-preview-fixture.sh /path/to/hdd /path/to/ssd
 ```
 
 The script generates a synthetic Steam root and empty managed destination. The two eligible cases cover a preexisting quoted field and absent field in an existing app; unknown assignment is refused, explicit disable and conservative profile propose no changes. Every run verifies the synthetic configuration hash is identical, no unreviewed value appears in output and no destination entries exist. All directories are retained.
+
+The fixture script explicitly creates and verifies owner-only fixture directories (0700) and configuration (0600), even under permissive umasks or inherited default ACLs. Configuration observation reports the specific failed safety category without revealing configuration contents. It never changes permission bits on a real Steam account configuration.

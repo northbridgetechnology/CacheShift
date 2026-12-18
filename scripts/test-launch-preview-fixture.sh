@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the real read-only planner/editor against newly generated Steam-shaped files.
 set -euo pipefail
+umask 077
 if [[ $# != 2 || $EUID == 0 ]]; then
     echo "Usage (normal user): bash scripts/test-launch-preview-fixture.sh HDD_PARENT SSD_PARENT" >&2
     exit 1
@@ -20,6 +21,11 @@ fi
 fixture="$(mktemp -d -- "$source_parent/cacheshift-launch-preview.XXXXXXXX")"
 destination="$(mktemp -d -- "$target_parent/cacheshift-launch-preview.XXXXXXXX")"
 mkdir -p -- "$fixture/steamapps/common" "$fixture/userdata/123/config"
+# Default ACLs or permissive creation modes can override umask assumptions.
+# These paths were created by this invocation, not a live Steam installation.
+chmod 700 -- "$fixture" "$destination" "$fixture/userdata" \
+    "$fixture/userdata/123" "$fixture/userdata/123/config" \
+    "$fixture/steamapps" "$fixture/steamapps/common"
 config="$fixture/userdata/123/config/localconfig.vdf"
 printf '"libraryfolders" { }\n' > "$fixture/steamapps/libraryfolders.vdf"
 for app in 999900001 999900002 999900003 999900004; do
@@ -35,6 +41,17 @@ cat > "$config" <<'VDF'
 } } } } }
 VDF
 chmod 600 -- "$config"
+for private in "$fixture" "$destination" "$fixture/userdata" "$fixture/userdata/123" "$fixture/userdata/123/config"; do
+    if [[ "$(stat -c '%a %u' -- "$private")" != "700 $EUID" ]]; then
+        echo "Generated fixture directory ownership or mode verification failed: $private" >&2
+        exit 1
+    fi
+done
+if [[ "$(stat -c '%a %u' -- "$config")" != "600 $EUID" ]]; then
+    echo "Generated configuration ownership or mode verification failed." >&2
+    exit 1
+fi
+stat -c 'Fixture permissions: %a %U %n' -- "$fixture/userdata/123/config" "$config"
 before="$(sha256sum -- "$config")"
 printf 'Synthetic Steam root: %s\nEmpty destination: %s\n' "$fixture" "$destination"
 run_case() {

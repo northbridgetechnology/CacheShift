@@ -70,3 +70,5 @@ M5.4 tests deterministic target naming across library moves and account/root sco
 M5.5 tests scoped quoted-value spans with BOM, CRLF, Unicode, comments and escaped arguments, duplicate/missing path refusal, unsafe/disabled/conflicting assignment refusal, descriptor file guards, completed synthetic apply/restore, two controlled boundaries, and preservation of an intervening unrelated-app edit. No live config transaction or restart authorization.
 
 M5.6 tests two simultaneous literal insertions, absent-field insertion and no-op, missing/duplicate app and unsafe field refusal, owned regular-file reads, changed-content and inode detection, symlink/hard-link/permission/size refusal. The synthetic HDD-to-SSD launch-preview script runs five end-to-end cases and compares the VDF SHA-256 and empty destination after every invocation.
+
+M5.6 refinement explicitly tests rejection of group/world-writable configuration directories, then successful read-only observation after making the synthetic directory private. The integration fixture verifies its own modes/UID before running.
