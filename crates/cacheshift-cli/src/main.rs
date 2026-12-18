@@ -1,15 +1,16 @@
 use cacheshift_core::{
-    app_class, capture_move_baseline, inspect_fixture_journal, launch_preflight, launch_preview, plan, preflight,
-    reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_launch_fixture, run_rollback_fixture, runtime_check, run_switch_fixture, run_transaction_fixture, scan,
-    shader_compare, shader_plan, shader_report, shader_runtime, shader_snapshot, track_add,
-    track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
-    GraphicsBackend, Inventory, JournalReport, JournalStage, LaunchFixtureScenario,
-    LaunchFixtureStatus, LaunchPreflightStatus, LaunchPreviewStatus, Library, MoveReview, MoveStatus, Plan,
-    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
-    RecoveryStatus, RuntimeStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison,
-    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
-    SwitchStage, SwitchStop, TrackingSummary,
+    app_class, capture_move_baseline, inspect_fixture_journal, launch_preflight, launch_preview,
+    plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move,
+    run_copy_fixture, run_launch_fixture, run_rollback_fixture, run_switch_fixture,
+    run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
+    shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
+    track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
+    JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
+    LaunchPreviewStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
+    Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
+    RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison, ShaderPlan, ShaderPlanOptions,
+    ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
+    TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -991,11 +992,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             println!("{}", report.detail);
             println!("No processes stopped; no runtime exclusion or write authorization.");
         }
-        return Ok(if report.status == RuntimeStatus::NoMatchingProcessObserved {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if report.status == RuntimeStatus::NoMatchingProcessObserved {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
 
     if let Command::LaunchFixture { parent, scenario } = &cli.command {
@@ -1528,25 +1531,38 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             account,
         } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
-            let report = launch_preflight(game, ShaderPlanOptions {
-                profile: profile.into(),
-                backend: backend.into(),
-                nvidia,
-                destination,
-                reserve_gib,
-                account,
-            })?;
+            let report = launch_preflight(
+                game,
+                ShaderPlanOptions {
+                    profile: profile.into(),
+                    backend: backend.into(),
+                    nvidia,
+                    destination,
+                    reserve_gib,
+                    account,
+                },
+            )?;
             if matches!(cli.format, Format::Json) {
                 json(&report)?;
             } else {
-                println!("Launch preflight: {} ({}) | {:?}", report.name, report.app_id, report.status);
+                println!(
+                    "Launch preflight: {} ({}) | {:?}",
+                    report.name, report.app_id, report.status
+                );
                 if let Some(preview) = &report.preview {
                     println!("Patch preview: {:?} | {}", preview.status, preview.reason);
                     for assignment in &preview.assignments {
-                        println!("Candidate only: {} = {}", assignment.variable, assignment.path.display());
+                        println!(
+                            "Candidate only: {} = {}",
+                            assignment.variable,
+                            assignment.path.display()
+                        );
                     }
                 }
-                println!("Runtime before: {:?} | {}", report.runtime_before.status, report.runtime_before.detail);
+                println!(
+                    "Runtime before: {:?} | {}",
+                    report.runtime_before.status, report.runtime_before.detail
+                );
                 if let Some(after) = &report.runtime_after {
                     println!("Runtime after: {:?} | {}", after.status, after.detail);
                 }
@@ -1554,9 +1570,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     println!("Unavailable library: {}", library.display());
                 }
                 if let Some(mount) = &report.config_mount {
-                    println!("Configuration storage: {} | {}", mount.source, mount.filesystem);
+                    println!(
+                        "Configuration storage: {} | {}",
+                        mount.source, mount.filesystem
+                    );
                 }
-                println!("Configuration capacity: {:?} available / {:?} minimum bytes", report.config_available_bytes, report.config_minimum_bytes);
+                println!(
+                    "Configuration capacity: {:?} available / {:?} minimum bytes",
+                    report.config_available_bytes, report.config_minimum_bytes
+                );
                 for check in &report.checks {
                     println!(" [{:?}] {}: {}", check.state, check.code, check.detail);
                 }
@@ -1565,7 +1587,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 }
                 println!("Read-only; no write authorization.");
             }
-            if !matches!(report.status, LaunchPreflightStatus::NotApplicable | LaunchPreflightStatus::ObservedChecksPassed) {
+            if !matches!(
+                report.status,
+                LaunchPreflightStatus::NotApplicable | LaunchPreflightStatus::ObservedChecksPassed
+            ) {
                 return Ok(ExitCode::from(2));
             }
         }

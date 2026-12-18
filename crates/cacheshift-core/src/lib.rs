@@ -41,7 +41,10 @@ pub use library_move::{
     PrefixContinuity,
 };
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
-pub use preflight::{preflight, runtime_check, Check, CheckState, PreflightReport, PreflightStatus, RuntimeCheckReport, RuntimeStatus, TreeSummary};
+pub use preflight::{
+    preflight, runtime_check, Check, CheckState, PreflightReport, PreflightStatus,
+    RuntimeCheckReport, RuntimeStatus, TreeSummary,
+};
 pub use shader::{shader_report, CacheSample, ShaderObservation, ShaderReport};
 pub use shader_plan::{
     shader_plan, GraphicsBackend, ShaderPlan, ShaderPlanOptions, ShaderPlanStep, ShaderTarget,

@@ -300,7 +300,10 @@ fn read_bounded_environment(path: &Path) -> io::Result<Vec<u8>> {
         .take(MAX_RUNTIME_ENVIRONMENT + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_RUNTIME_ENVIRONMENT {
-        return Err(io::Error::new(ErrorKind::InvalidData, "process environment exceeds observation bound"));
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "process environment exceeds observation bound",
+        ));
     }
     Ok(bytes)
 }
@@ -336,13 +339,22 @@ fn runtime_report(observation: Result<RuntimeObservation, String>) -> RuntimeChe
             };
             let detail = observed.detail();
             RuntimeCheckReport {
-                schema_version: 1, status, active_pids: observed.active, uninspectable_pids: observed.unknown,
-                corroborated_session_pids: observed.protected, detail, write_authorized: false,
+                schema_version: 1,
+                status,
+                active_pids: observed.active,
+                uninspectable_pids: observed.unknown,
+                corroborated_session_pids: observed.protected,
+                detail,
+                write_authorized: false,
             }
         }
         Err(_) => RuntimeCheckReport {
-            schema_version: 1, status: RuntimeStatus::Unverified, active_pids: vec![], uninspectable_pids: vec![],
-            corroborated_session_pids: vec![], detail: "Visible process enumeration failed; runtime state unverified.".into(),
+            schema_version: 1,
+            status: RuntimeStatus::Unverified,
+            active_pids: vec![],
+            uninspectable_pids: vec![],
+            corroborated_session_pids: vec![],
+            detail: "Visible process enumeration failed; runtime state unverified.".into(),
             write_authorized: false,
         },
     }
@@ -761,16 +773,27 @@ mod tests {
 
     #[test]
     fn public_runtime_report_distinguishes_active_unknown_and_observed_absence() {
-        let active = runtime_report(Ok(RuntimeObservation { active: vec![1], unknown: vec![2], protected: vec![3] }));
+        let active = runtime_report(Ok(RuntimeObservation {
+            active: vec![1],
+            unknown: vec![2],
+            protected: vec![3],
+        }));
         assert_eq!(active.status, RuntimeStatus::Active);
         assert_eq!(active.uninspectable_pids, vec![2]);
         assert!(!active.write_authorized);
-        let unknown = runtime_report(Ok(RuntimeObservation { active: vec![], unknown: vec![2], protected: vec![3] }));
+        let unknown = runtime_report(Ok(RuntimeObservation {
+            active: vec![],
+            unknown: vec![2],
+            protected: vec![3],
+        }));
         assert_eq!(unknown.status, RuntimeStatus::Unverified);
         let absent = runtime_report(Ok(RuntimeObservation::default()));
         assert_eq!(absent.status, RuntimeStatus::NoMatchingProcessObserved);
         assert!(!absent.write_authorized);
-        assert_eq!(runtime_report(Err("fixture error".into())).status, RuntimeStatus::Unverified);
+        assert_eq!(
+            runtime_report(Err("fixture error".into())).status,
+            RuntimeStatus::Unverified
+        );
     }
 
     #[test]
@@ -778,9 +801,19 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("environ");
         fs::write(&path, b"SteamAppId=42\0").unwrap();
-        assert!(runtime_environment(&read_bounded_environment(&path).unwrap()));
-        fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(MAX_RUNTIME_ENVIRONMENT + 1).unwrap();
-        assert_eq!(read_bounded_environment(&path).unwrap_err().kind(), ErrorKind::InvalidData);
+        assert!(runtime_environment(
+            &read_bounded_environment(&path).unwrap()
+        ));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_RUNTIME_ENVIRONMENT + 1)
+            .unwrap();
+        assert_eq!(
+            read_bounded_environment(&path).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
     }
 
     #[test]
