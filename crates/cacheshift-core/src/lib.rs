@@ -31,7 +31,9 @@ pub use fixture_journal::{
 pub use launch_fixture::{
     run_launch_fixture, LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus,
 };
-pub use launch_preview::{launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus};
+pub use launch_preview::{
+    launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus,
+};
 pub use library_move::{
     capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus,
     PrefixContinuity,

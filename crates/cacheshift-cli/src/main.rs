@@ -1,14 +1,15 @@
-use cacheshift_core::{launch_preview, LaunchPreviewStatus,
-    app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
+use cacheshift_core::{
+    app_class, capture_move_baseline, inspect_fixture_journal, launch_preview, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_launch_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan,
     shader_compare, shader_plan, shader_report, shader_runtime, shader_snapshot, track_add,
     track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
     GraphicsBackend, Inventory, JournalReport, JournalStage, LaunchFixtureScenario,
-    LaunchFixtureStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
-    Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
-    RollbackStage, RollbackStop, ShaderComparison, ShaderPlan, ShaderPlanOptions, ShaderReport,
-    ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
+    LaunchFixtureStatus, LaunchPreviewStatus, Library, MoveReview, MoveStatus, Plan,
+    PreflightReport, PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus,
+    RecoveryStatus, RollbackFixtureReport, RollbackStage, RollbackStop, ShaderComparison,
+    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
+    SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -1431,25 +1432,47 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             if matches!(cli.format, Format::Json) {
                 json(&report)?;
             } else {
-                println!("Launch configuration preview: {} ({}) | {:?}", report.name, report.app_id, report.status);
+                println!(
+                    "Launch configuration preview: {} ({}) | {:?}",
+                    report.name, report.app_id, report.status
+                );
                 println!("{}", report.reason);
                 println!("Account: {:?}", report.account);
-                println!("Existing quoted launch field: {:?}", report.existing_launch_field);
-                println!("Outside-scope bytes unchanged: {}", report.outside_scope_unchanged);
-                println!("Source reobserved unchanged: {}", report.source_reobserved_unchanged);
-                println!("Observed/proposed config bytes: {:?} / {:?}", report.config_bytes_before, report.config_bytes_after);
+                println!(
+                    "Existing quoted launch field: {:?}",
+                    report.existing_launch_field
+                );
+                println!(
+                    "Outside-scope bytes unchanged: {}",
+                    report.outside_scope_unchanged
+                );
+                println!(
+                    "Source reobserved unchanged: {}",
+                    report.source_reobserved_unchanged
+                );
+                println!(
+                    "Observed/proposed config bytes: {:?} / {:?}",
+                    report.config_bytes_before, report.config_bytes_after
+                );
                 for decision in &report.decisions {
                     println!("{}: {}", decision.component, decision.status);
                 }
                 for assignment in &report.assignments {
-                    println!("Candidate only: {} = {}", assignment.variable, assignment.path.display());
+                    println!(
+                        "Candidate only: {} = {}",
+                        assignment.variable,
+                        assignment.path.display()
+                    );
                 }
                 for note in &report.notes {
                     println!("- {note}");
                 }
                 println!("Read-only; no write authorization.");
             }
-            if matches!(report.status, LaunchPreviewStatus::ReviewRequired | LaunchPreviewStatus::ObservationChanged) {
+            if matches!(
+                report.status,
+                LaunchPreviewStatus::ReviewRequired | LaunchPreviewStatus::ObservationChanged
+            ) {
                 return Ok(ExitCode::from(2));
             }
         }

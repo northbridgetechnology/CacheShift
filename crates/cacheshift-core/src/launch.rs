@@ -280,13 +280,24 @@ pub(crate) fn preview_config(
     assignments: &[(&str, &Path)],
 ) -> Result<ConfigPatch, String> {
     let id = app_id.to_string();
-    let fields = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", &id, "LaunchOptions"];
+    let fields = [
+        "UserLocalConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "apps",
+        &id,
+        "LaunchOptions",
+    ];
     let (old, span) = keyvalues::field_edit_span(original, &fields)?;
     let field_existed = old.is_some();
     let mut value = old.unwrap_or_default();
     settings_from_options(&value)?;
     if assignments.is_empty() {
-        return Ok(ConfigPatch { text: original.to_owned(), field_existed });
+        return Ok(ConfigPatch {
+            text: original.to_owned(),
+            field_existed,
+        });
     }
     for (key, path) in assignments {
         value = add_literal_path(&value, key, path)?;
@@ -308,7 +319,10 @@ pub(crate) fn preview_config(
     {
         return Err("scoped patch failed independent reparse or byte comparison".into());
     }
-    Ok(ConfigPatch { text, field_existed })
+    Ok(ConfigPatch {
+        text,
+        field_existed,
+    })
 }
 
 pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> LaunchEvidence {

@@ -1,6 +1,9 @@
 //! Live read-only launch patch preview. Never expose configuration bytes,
 //! unrelated settings, launch strings or write-capable plan artifacts.
-use crate::{launch, planner, preflight, shader_plan, Game, GraphicsBackend, Inventory, Profile, ShaderPlan, ShaderPlanOptions};
+use crate::{
+    launch, planner, preflight, shader_plan, Game, GraphicsBackend, Inventory, Profile, ShaderPlan,
+    ShaderPlanOptions,
+};
 use rustix::fs::{open, openat, Mode, OFlags};
 use serde::Serialize;
 use std::{
@@ -78,9 +81,7 @@ fn same_stamp(a: &Metadata, b: &Metadata) -> bool {
 }
 
 fn same_observation(a: &Observation, b: &Observation) -> bool {
-    same_identity(&a.parent, &b.parent)
-        && same_stamp(&a.file, &b.file)
-        && a.text == b.text
+    same_identity(&a.parent, &b.parent) && same_stamp(&a.file, &b.file) && a.text == b.text
 }
 
 fn acceptable_parent(meta: &Metadata, uid: u32) -> bool {
@@ -88,47 +89,83 @@ fn acceptable_parent(meta: &Metadata, uid: u32) -> bool {
 }
 
 fn acceptable_file(meta: &Metadata, uid: u32, parent: &Metadata) -> bool {
-    meta.is_file() && meta.uid() == uid && meta.nlink() == 1
-        && meta.mode() & 0o7022 == 0 && meta.mode() & 0o400 != 0
-        && meta.dev() == parent.dev() && meta.len() <= MAX_BYTES
+    meta.is_file()
+        && meta.uid() == uid
+        && meta.nlink() == 1
+        && meta.mode() & 0o7022 == 0
+        && meta.mode() & 0o400 != 0
+        && meta.dev() == parent.dev()
+        && meta.len() <= MAX_BYTES
 }
 
 fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static str> {
-    let parent_path = root.join("userdata").join(account.to_string()).join("config");
+    let parent_path = root
+        .join("userdata")
+        .join(account.to_string())
+        .join("config");
     let file_path = parent_path.join(CONFIG);
-    let unverified = "Account configuration is missing, unsafe, too large, unreadable or unverified.";
+    let unverified =
+        "Account configuration is missing, unsafe, too large, unreadable or unverified.";
     if planner::existing_ancestor(&parent_path).ok().as_ref() != Some(&parent_path) {
         return Err(unverified);
     }
     let parent = fs::symlink_metadata(&parent_path).map_err(|_| unverified)?;
-    let directory = File::from(open(&parent_path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(|_| unverified)?);
+    let directory = File::from(
+        open(
+            &parent_path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| unverified)?,
+    );
     let opened = directory.metadata().map_err(|_| unverified)?;
-    if !acceptable_parent(&parent, uid) || !same_identity(&parent, &opened) || !acceptable_parent(&opened, uid) {
+    if !acceptable_parent(&parent, uid)
+        || !same_identity(&parent, &opened)
+        || !acceptable_parent(&opened, uid)
+    {
         return Err(unverified);
     }
     let named = fs::symlink_metadata(&file_path).map_err(|_| unverified)?;
     if !acceptable_file(&named, uid, &parent) {
         return Err(unverified);
     }
-    let mut file = File::from(openat(&directory, CONFIG, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).map_err(|_| unverified)?);
+    let mut file = File::from(
+        openat(
+            &directory,
+            CONFIG,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| unverified)?,
+    );
     let before = file.metadata().map_err(|_| unverified)?;
     if !acceptable_file(&before, uid, &parent) || !same_stamp(&named, &before) {
         return Err(unverified);
     }
     let mut bytes = Vec::new();
-    (&mut file).take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| unverified)?;
+    (&mut file)
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| unverified)?;
     let after = file.metadata().map_err(|_| unverified)?;
     let named_after = fs::symlink_metadata(&file_path).map_err(|_| unverified)?;
     let parent_after = fs::symlink_metadata(&parent_path).map_err(|_| unverified)?;
-    if bytes.len() as u64 != before.len() || !same_stamp(&before, &after)
-        || !same_stamp(&before, &named_after) || !same_identity(&parent, &parent_after)
+    if bytes.len() as u64 != before.len()
+        || !same_stamp(&before, &after)
+        || !same_stamp(&before, &named_after)
+        || !same_identity(&parent, &parent_after)
         || !acceptable_parent(&parent_after, uid)
         || planner::existing_ancestor(&parent_path).ok().as_ref() != Some(&parent_path)
     {
         return Err("Account configuration or its directory changed during observation.");
     }
-    let text = String::from_utf8(bytes).map_err(|_| "Account configuration is not supported UTF-8 text.")?;
-    Ok(Observation { parent, file: before, text })
+    let text = String::from_utf8(bytes)
+        .map_err(|_| "Account configuration is not supported UTF-8 text.")?;
+    Ok(Observation {
+        parent,
+        file: before,
+        text,
+    })
 }
 
 // Capacity byte counts can fluctuate; compare the actual eligibility decisions,
@@ -141,11 +178,13 @@ fn same_plan(a: &ShaderPlan, b: &ShaderPlan) -> bool {
         && a.destination.mount == b.destination.mount
         && a.destination.reserve_bytes == b.destination.reserve_bytes
         && a.steps.len() == b.steps.len()
-        && a.steps.iter().zip(&b.steps).all(|(x,y)| {
-            x.component == y.component && x.status == y.status
+        && a.steps.iter().zip(&b.steps).all(|(x, y)| {
+            x.component == y.component
+                && x.status == y.status
                 && x.configured_path == y.configured_path
                 && x.observed_mount == y.observed_mount
-                && x.variable == y.variable && x.proposed_path == y.proposed_path
+                && x.variable == y.variable
+                && x.proposed_path == y.proposed_path
         })
 }
 
@@ -161,7 +200,11 @@ fn selected_review(plan: &ShaderPlan) -> bool {
             "DXVK legacy state cache" => plan.user_declared_backend == GraphicsBackend::DxvkLegacy,
             _ => false,
         };
-        selected && !matches!(step.status.as_str(), "preserve_existing_fast" | "preserve_disabled" | "private_path_candidate")
+        selected
+            && !matches!(
+                step.status.as_str(),
+                "preserve_existing_fast" | "preserve_disabled" | "private_path_candidate"
+            )
     })
 }
 
@@ -170,7 +213,11 @@ fn finish(report: &mut LaunchPreviewReport, status: LaunchPreviewStatus, reason:
     report.reason = reason.into();
 }
 
-pub fn launch_preview(inventory: &Inventory, game: &Game, options: ShaderPlanOptions) -> Result<LaunchPreviewReport, String> {
+pub fn launch_preview(
+    inventory: &Inventory,
+    game: &Game,
+    options: ShaderPlanOptions,
+) -> Result<LaunchPreviewReport, String> {
     let uid = preflight::current_uid()?;
     let mut report = LaunchPreviewReport {
         schema_version: 1, app_id: game.app_id, name: game.name.clone(), account: None,
@@ -185,24 +232,45 @@ pub fn launch_preview(inventory: &Inventory, game: &Game, options: ShaderPlanOpt
             "No Steam shutdown, directory/cache creation, backups, config edits, prefix moves or recovery actions.".into(),
         ],
     };
-    if game.steam_root != inventory.steam_root || inventory.games.iter().filter(|g| g.app_id == game.app_id).count() != 1 {
+    if game.steam_root != inventory.steam_root
+        || inventory
+            .games
+            .iter()
+            .filter(|g| g.app_id == game.app_id)
+            .count()
+            != 1
+    {
         report.reason = "AppID is not unique in the observed Steam installation; account launch settings apply per app, not per library.".into();
         return Ok(report);
     }
     let initial = shader_plan(inventory, game, options.clone())?;
     report.account = initial.account;
-    report.decisions = initial.steps.iter().map(|s| LaunchDecision { component: s.component.clone(), status: s.status.clone() }).collect();
+    report.decisions = initial
+        .steps
+        .iter()
+        .map(|s| LaunchDecision {
+            component: s.component.clone(),
+            status: s.status.clone(),
+        })
+        .collect();
     let Some(account) = initial.account else {
         report.reason = "No uniquely selected account-scoped configuration; select an account or review manually.".into();
         return Ok(report);
     };
     let before = match observe(&game.steam_root, account, uid) {
         Ok(value) => value,
-        Err(reason) => { report.reason = reason.into(); return Ok(report); }
+        Err(reason) => {
+            report.reason = reason.into();
+            return Ok(report);
+        }
     };
     let fresh = shader_plan(inventory, game, options)?;
     if !same_plan(&initial, &fresh) {
-        finish(&mut report, LaunchPreviewStatus::ObservationChanged, "Recommendation or selected account changed during observation; no patch returned.");
+        finish(
+            &mut report,
+            LaunchPreviewStatus::ObservationChanged,
+            "Recommendation or selected account changed during observation; no patch returned.",
+        );
         return Ok(report);
     }
     let review = selected_review(&fresh);
@@ -236,15 +304,27 @@ pub fn launch_preview(inventory: &Inventory, game: &Game, options: ShaderPlanOpt
     report.existing_launch_field = Some(patch.field_existed);
     report.source_reobserved_unchanged = true;
     if review {
-        report.reason = "One or more explicitly requested layers need review; no partial patch returned.".into();
+        report.reason =
+            "One or more explicitly requested layers need review; no partial patch returned."
+                .into();
         return Ok(report);
     }
     report.config_bytes_after = Some(patch.text.len());
     report.outside_scope_unchanged = true;
     if proposals.is_empty() {
-        finish(&mut report, LaunchPreviewStatus::NoChangesProposed, "No eligible new assignments; preserve existing configuration.");
+        finish(
+            &mut report,
+            LaunchPreviewStatus::NoChangesProposed,
+            "No eligible new assignments; preserve existing configuration.",
+        );
     } else {
-        report.assignments = proposals.iter().map(|(variable, path)| LaunchAssignment { variable: (*variable).into(), path: (*path).to_owned() }).collect();
+        report.assignments = proposals
+            .iter()
+            .map(|(variable, path)| LaunchAssignment {
+                variable: (*variable).into(),
+                path: (*path).to_owned(),
+            })
+            .collect();
         finish(&mut report, LaunchPreviewStatus::PatchVerified, "In-memory scoped patch reparsed successfully; outside-scope bytes were unchanged and source was reobserved.");
     }
     Ok(report)
@@ -263,14 +343,25 @@ mod tests {
             "LaunchOptions" "env __GL_SHADER_DISK_CACHE=1 %command% --name \"argument\""
         }
     } } } } }"#;
-    const FIELDS: [&str; 7] = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", "12345", "LaunchOptions"];
+    const FIELDS: [&str; 7] = [
+        "UserLocalConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "apps",
+        "12345",
+        "LaunchOptions",
+    ];
 
     #[test]
     fn shared_patch_can_insert_two_paths_without_touching_other_bytes() {
         let root = format!("\u{feff}{}", ROOT.replace('\n', "\r\n"));
         let assignments = [
             (launch::NVIDIA_PATH, Path::new("/new/cache/nvidia")),
-            (launch::VKD3D_PATH, Path::new("/new/cache with spaces/vkd3d")),
+            (
+                launch::VKD3D_PATH,
+                Path::new("/new/cache with spaces/vkd3d"),
+            ),
         ];
         let patch = launch::preview_config(&root, APP, &assignments).unwrap();
         let (old, a) = crate::keyvalues::quoted_field(&root, &FIELDS).unwrap();
@@ -285,17 +376,27 @@ mod tests {
 
     #[test]
     fn missing_field_in_existing_app_inserts_only_new_field_and_preserves_noop() {
-        let root = ROOT.replace(r#""LaunchOptions" "env __GL_SHADER_DISK_CACHE=1 %command% --name \"argument\"""#, "");
+        let root = ROOT.replace(
+            r#""LaunchOptions" "env __GL_SHADER_DISK_CACHE=1 %command% --name \"argument\"""#,
+            "",
+        );
         let noop = launch::preview_config(&root, APP, &[]).unwrap();
         assert!(!noop.field_existed);
         assert_eq!(noop.text, root);
-        let patch = launch::preview_config(&root, APP, &[(launch::VKD3D_PATH, Path::new("/new/cache"))]).unwrap();
+        let patch =
+            launch::preview_config(&root, APP, &[(launch::VKD3D_PATH, Path::new("/new/cache"))])
+                .unwrap();
         let (_, span) = crate::keyvalues::field_edit_span(&root, &FIELDS).unwrap();
         let extra = patch.text.len() - root.len();
         assert!(!patch.field_existed && span.is_empty());
         assert_eq!(&patch.text[..span.start], &root[..span.start]);
         assert_eq!(&patch.text[span.start + extra..], &root[span.start..]);
-        assert_eq!(crate::keyvalues::quoted_field(&patch.text, &FIELDS).unwrap().0, "VKD3D_SHADER_CACHE_PATH=\"/new/cache\" %command%");
+        assert_eq!(
+            crate::keyvalues::quoted_field(&patch.text, &FIELDS)
+                .unwrap()
+                .0,
+            "VKD3D_SHADER_CACHE_PATH=\"/new/cache\" %command%"
+        );
     }
 
     #[test]
@@ -304,7 +405,10 @@ mod tests {
         for root in [
             ROOT.replace("\"12345\"", "\"54321\""),
             ROOT.replace("\"12345\" {", "\"12345\" {} \"12345\" {"),
-            ROOT.replace("\"LaunchOptions\" \"env", "\"LaunchOptions\" \"extra\" \"LaunchOptions\" \"env"),
+            ROOT.replace(
+                "\"LaunchOptions\" \"env",
+                "\"LaunchOptions\" \"extra\" \"LaunchOptions\" \"env",
+            ),
             ROOT.replace("\"LaunchOptions\" \"env", "\"LaunchOptions\" env"),
             ROOT.replace("env __GL_SHADER_DISK_CACHE=1", "SECRET=example"),
             ROOT.replace("env __GL_SHADER_DISK_CACHE=1", "VKD3D_SHADER_CACHE_PATH=0"),
@@ -325,13 +429,22 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
         let uid = fs::metadata(&file).unwrap().uid();
         let before = observe(&root, 123, uid).unwrap();
-        assert!(same_observation(&before, &observe(&root, 123, uid).unwrap()));
+        assert!(same_observation(
+            &before,
+            &observe(&root, 123, uid).unwrap()
+        ));
         fs::write(&file, ROOT.replace("untouched", "changed")).unwrap();
-        assert!(!same_observation(&before, &observe(&root, 123, uid).unwrap()));
+        assert!(!same_observation(
+            &before,
+            &observe(&root, 123, uid).unwrap()
+        ));
         fs::rename(&file, parent.join("retained")).unwrap();
         fs::write(&file, ROOT).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(!same_observation(&before, &observe(&root, 123, uid).unwrap()));
+        assert!(!same_observation(
+            &before,
+            &observe(&root, 123, uid).unwrap()
+        ));
     }
 
     #[test]
@@ -356,7 +469,12 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
         assert!(observe(&root, 123, uid).is_err());
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-        File::options().write(true).open(&file).unwrap().set_len(MAX_BYTES + 1).unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_len(MAX_BYTES + 1)
+            .unwrap();
         assert!(observe(&root, 123, uid).is_err());
     }
 }

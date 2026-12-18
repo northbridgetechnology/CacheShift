@@ -132,7 +132,10 @@ fn parse_object(
                 *index += 1;
                 break;
             }
-            None if !nested => { closing = None; break; },
+            None if !nested => {
+                closing = None;
+                break;
+            }
             _ => return Err("expected key or closing brace".into()),
         };
         if key.starts_with('#') || key.starts_with('[') {
@@ -165,7 +168,10 @@ pub(crate) fn parse(input: &str) -> Result<Value, String> {
 
 // Locate one uniquely scoped quoted string, or the insertion boundary of
 // its existing enclosing object. Never create a missing enclosing object.
-pub(crate) fn field_edit_span(input: &str, fields: &[&str]) -> Result<(Option<String>, Range<usize>), String> {
+pub(crate) fn field_edit_span(
+    input: &str,
+    fields: &[&str],
+) -> Result<(Option<String>, Range<usize>), String> {
     let root = parse(input)?;
     let (field, parents) = fields.split_last().ok_or("missing field path")?;
     let mut value = &root;
