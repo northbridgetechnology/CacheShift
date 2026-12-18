@@ -30,7 +30,9 @@ pub use fixture_journal::{
     WorkspaceEvidence,
 };
 pub use launch_fixture::{
-    inspect_launch_preparation, run_launch_fixture, run_launch_preparation_fixture, LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop,
+    inspect_launch_preparation, run_launch_fixture, run_launch_preparation_fixture,
+    LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreparationReport,
+    LaunchPreparationStatus, LaunchPreparationStop,
 };
 pub use launch_preflight::{launch_preflight, LaunchPreflightReport, LaunchPreflightStatus};
 pub use launch_preview::{

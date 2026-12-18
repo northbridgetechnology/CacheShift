@@ -1,13 +1,15 @@
 use cacheshift_core::{
-    app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation, launch_preflight, launch_preview,
-    plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move,
-    run_copy_fixture, run_launch_fixture, run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
+    app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
+    launch_preflight, launch_preview, plan, preflight, reconcile_fixture_journal,
+    reconcile_recovery_fixture, review_library_move, run_copy_fixture, run_launch_fixture,
+    run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
     shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
     track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
     JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
-    LaunchPreviewStatus, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
-    Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
+    LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus,
+    Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus, Profile,
+    ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
     RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison, ShaderPlan, ShaderPlanOptions,
     ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
     TrackingSummary,
@@ -1032,13 +1034,17 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     let preparation_report = match &cli.command {
         Command::LaunchPrepareFixture { parent, stop } => {
             if cli.steam_root.is_some() {
-                return Err("launch-prepare-fixture does not accept --steam-root or existing config".into());
+                return Err(
+                    "launch-prepare-fixture does not accept --steam-root or existing config".into(),
+                );
             }
             Some(run_launch_preparation_fixture(parent, (*stop).into())?)
         }
         Command::LaunchPrepareInspect { workspace } => {
             if cli.steam_root.is_some() {
-                return Err("launch-prepare-inspect does not accept --steam-root or existing config".into());
+                return Err(
+                    "launch-prepare-inspect does not accept --steam-root or existing config".into(),
+                );
             }
             Some(inspect_launch_preparation(workspace)?)
         }

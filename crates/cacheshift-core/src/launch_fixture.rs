@@ -2,7 +2,10 @@
 //! user-supplied launch string can be passed to this write-capable harness.
 mod preparation;
 
-pub use preparation::{inspect_launch_preparation, run_launch_preparation_fixture, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop};
+pub use preparation::{
+    inspect_launch_preparation, run_launch_preparation_fixture, LaunchPreparationReport,
+    LaunchPreparationStatus, LaunchPreparationStop,
+};
 
 use crate::{keyvalues, launch, planner, preflight};
 use rustix::fs::{open, openat, renameat_with, Mode, OFlags, RenameFlags};

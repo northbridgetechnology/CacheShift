@@ -1,6 +1,8 @@
 //! Durable preparation protocol for generated data only. There is intentionally
 //! no executable switch/apply or recovery endpoint in this module.
-use super::{edited_config, error, private_directory, same_identity, Workspace, ACTIVE, BACKUP, ORIGINAL};
+use super::{
+    edited_config, error, private_directory, same_identity, Workspace, ACTIVE, BACKUP, ORIGINAL,
+};
 use crate::{launch, planner, preflight, storage, Mount};
 use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
 use serde::{Deserialize, Serialize};
@@ -106,7 +108,13 @@ struct Record {
     staged: Option<Stamp>,
 }
 
-fn record(ws: &Workspace, sequence: usize, active: &Stamp, backup: Option<&Stamp>, staged: Option<&Stamp>) -> Result<Record, String> {
+fn record(
+    ws: &Workspace,
+    sequence: usize,
+    active: &Stamp,
+    backup: Option<&Stamp>,
+    staged: Option<&Stamp>,
+) -> Result<Record, String> {
     let dir = ws.directory.metadata().map_err(error)?;
     Ok(Record {
         schema_version: 1,
@@ -120,7 +128,13 @@ fn record(ws: &Workspace, sequence: usize, active: &Stamp, backup: Option<&Stamp
     })
 }
 
-fn publish(ws: &Workspace, index: usize, active: &Stamp, backup: Option<&Stamp>, staged: Option<&Stamp>) -> Result<(), String> {
+fn publish(
+    ws: &Workspace,
+    index: usize,
+    active: &Stamp,
+    backup: Option<&Stamp>,
+    staged: Option<&Stamp>,
+) -> Result<(), String> {
     let data = serde_json::to_vec(&record(ws, index, active, backup, staged)?).map_err(error)?;
     if data.len() > RECORD_LIMIT {
         return Err("fixture record exceeds limit".into());
@@ -131,7 +145,11 @@ fn publish(ws: &Workspace, index: usize, active: &Stamp, backup: Option<&Stamp>,
 
 fn payloads() -> Result<(Vec<u8>, Vec<u8>), String> {
     let original = format!("\u{feff}{}", ORIGINAL.replace('\n', "\r\n"));
-    let staged = edited_config(&original, launch::VKD3D_PATH, Path::new("/fixture/cache with spaces/vkd3d"))?;
+    let staged = edited_config(
+        &original,
+        launch::VKD3D_PATH,
+        Path::new("/fixture/cache with spaces/vkd3d"),
+    )?;
     Ok((original.into_bytes(), staged.into_bytes()))
 }
 
@@ -139,12 +157,18 @@ fn workspace_mount(ws: &Workspace) -> Result<Mount, String> {
     ws.guard()?;
     let mounts = storage::read()?;
     let parent = storage::for_path(&mounts, &ws.parent).ok_or("fixture parent mount unverified")?;
-    let workspace = storage::for_path(&mounts, &ws.path).ok_or("fixture workspace mount unverified")?;
+    let workspace =
+        storage::for_path(&mounts, &ws.path).ok_or("fixture workspace mount unverified")?;
     if parent != workspace
-        || !matches!(workspace.filesystem.as_str(), "ext4" | "btrfs" | "xfs" | "f2fs" | "tmpfs" | "overlay")
+        || !matches!(
+            workspace.filesystem.as_str(),
+            "ext4" | "btrfs" | "xfs" | "f2fs" | "tmpfs" | "overlay"
+        )
         || !workspace.writable
         || storage::stale_external_mount(&ws.path, Some(workspace))
-        || mounts.iter().any(|m| m.target.starts_with(&ws.path) && m.target != workspace.target)
+        || mounts
+            .iter()
+            .any(|m| m.target.starts_with(&ws.path) && m.target != workspace.target)
     {
         return Err("fixture mount boundary, filesystem or writability unverified".into());
     }
@@ -152,13 +176,27 @@ fn workspace_mount(ws: &Workspace) -> Result<Mount, String> {
 }
 
 fn lock(ws: &Workspace, exclusive: bool) -> Result<(), String> {
-    flock(&ws.directory, if exclusive { FlockOperation::NonBlockingLockExclusive } else { FlockOperation::NonBlockingLockShared })
-        .map_err(|e| format!("fixture workspace busy or cooperative lock unavailable: {e}"))?;
+    flock(
+        &ws.directory,
+        if exclusive {
+            FlockOperation::NonBlockingLockExclusive
+        } else {
+            FlockOperation::NonBlockingLockShared
+        },
+    )
+    .map_err(|e| format!("fixture workspace busy or cooperative lock unavailable: {e}"))?;
     ws.guard()
 }
 
 fn sync_parent(ws: &Workspace) -> Result<(), String> {
-    let parent = File::from(open(&ws.parent, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(error)?);
+    let parent = File::from(
+        open(
+            &ws.parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(error)?,
+    );
     if !same_identity(&parent.metadata().map_err(error)?, &ws.parent_meta) {
         return Err("fixture parent identity changed before sync".into());
     }
@@ -168,8 +206,13 @@ fn sync_parent(ws: &Workspace) -> Result<(), String> {
 
 fn open_retained(path: &Path) -> Result<Workspace, String> {
     let uid = preflight::current_uid()?;
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("invalid fixture workspace name")?;
-    let suffix = name.strip_prefix(PREFIX).ok_or("not a launch-preparation fixture workspace name")?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("invalid fixture workspace name")?;
+    let suffix = name
+        .strip_prefix(PREFIX)
+        .ok_or("not a launch-preparation fixture workspace name")?;
     if suffix.len() != 6 || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err("invalid generated launch-preparation fixture name".into());
     }
@@ -178,11 +221,26 @@ fn open_retained(path: &Path) -> Result<Workspace, String> {
     }
     let parent = path.parent().ok_or("fixture parent missing")?;
     let parent_meta = fs::symlink_metadata(parent).map_err(error)?;
-    let directory = File::from(open(path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(error)?);
-    if !private_directory(&parent_meta, uid) || !private_directory(&directory.metadata().map_err(error)?, uid) {
+    let directory = File::from(
+        open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(error)?,
+    );
+    if !private_directory(&parent_meta, uid)
+        || !private_directory(&directory.metadata().map_err(error)?, uid)
+    {
         return Err("retained fixture and parent must be private and user-owned".into());
     }
-    let ws = Workspace { path: path.to_owned(), parent: parent.to_owned(), parent_meta, directory, uid };
+    let ws = Workspace {
+        path: path.to_owned(),
+        parent: parent.to_owned(),
+        parent_meta,
+        directory,
+        uid,
+    };
     ws.guard()?;
     workspace_mount(&ws)?;
     Ok(ws)
@@ -192,7 +250,11 @@ fn names(ws: &Workspace) -> Result<BTreeSet<String>, String> {
     ws.guard()?;
     let mut names = BTreeSet::new();
     for entry in fs::read_dir(&ws.path).map_err(error)? {
-        let name = entry.map_err(error)?.file_name().into_string().map_err(|_| "unexpected non-UTF-8 fixture entry")?;
+        let name = entry
+            .map_err(error)?
+            .file_name()
+            .into_string()
+            .map_err(|_| "unexpected non-UTF-8 fixture entry")?;
         if ![ACTIVE, BACKUP, STAGED].contains(&name.as_str()) && !RECORDS.contains(&name.as_str()) {
             return Err("unexpected fixture workspace entry; refusing to inspect it".into());
         }
@@ -225,7 +287,10 @@ fn evidence(ws: &Workspace) -> Result<Evidence, String> {
     let mount = workspace_mount(ws)?;
     let entries = names(ws)?;
     let count = RECORDS.iter().take_while(|n| entries.contains(**n)).count();
-    if count == 0 || RECORDS[count..].iter().any(|n| entries.contains(*n)) || !entries.contains(ACTIVE) {
+    if count == 0
+        || RECORDS[count..].iter().any(|n| entries.contains(*n))
+        || !entries.contains(ACTIVE)
+    {
         return Err("missing intent, record gap or missing original fixture".into());
     }
     let has_backup = entries.contains(BACKUP);
@@ -241,16 +306,31 @@ fn evidence(ws: &Workspace) -> Result<Evidence, String> {
     };
     let (original, proposed) = payloads()?;
     let active = exact(ws, ACTIVE, &original)?;
-    let backup = if has_backup { Some(exact(ws, BACKUP, &original)?) } else { None };
-    let staged = if has_stage { Some(exact(ws, STAGED, &proposed)?) } else { None };
+    let backup = if has_backup {
+        Some(exact(ws, BACKUP, &original)?)
+    } else {
+        None
+    };
+    let staged = if has_stage {
+        Some(exact(ws, STAGED, &proposed)?)
+    } else {
+        None
+    };
     let mut records = Vec::new();
     for (i, name) in RECORDS.iter().take(count).enumerate() {
         let observed = ws.read(name)?;
         if observed.bytes.len() > RECORD_LIMIT {
             return Err("fixture record exceeds bound".into());
         }
-        let parsed: Record = serde_json::from_slice(&observed.bytes).map_err(|_| "malformed fixture record")?;
-        let expected = record(ws, i, &active, if i >= 1 { backup.as_ref() } else { None }, if i >= 2 { staged.as_ref() } else { None })?;
+        let parsed: Record =
+            serde_json::from_slice(&observed.bytes).map_err(|_| "malformed fixture record")?;
+        let expected = record(
+            ws,
+            i,
+            &active,
+            if i >= 1 { backup.as_ref() } else { None },
+            if i >= 2 { staged.as_ref() } else { None },
+        )?;
         if parsed != expected {
             return Err("fixture record and observed object identity/metadata disagree".into());
         }
@@ -259,7 +339,15 @@ fn evidence(ws: &Workspace) -> Result<Evidence, String> {
     if entries != names(ws)? || mount != workspace_mount(ws)? {
         return Err("fixture directory entries or mount changed during observation".into());
     }
-    Ok(Evidence { status, mount, count, active, backup, staged, records })
+    Ok(Evidence {
+        status,
+        mount,
+        count,
+        active,
+        backup,
+        staged,
+        records,
+    })
 }
 
 fn report(ws: &Workspace, observed: Result<Evidence, String>) -> LaunchPreparationReport {
@@ -338,8 +426,12 @@ fn prepare(ws: &Workspace, stop: LaunchPreparationStop) -> Result<LaunchPreparat
     // Compare the original and both copies again before recording preparation.
     // Reconciliation never grants permission to exchange or restore files.
     let before = evidence(ws)?;
-    if before.mount != mount || before.active != active || before.backup.as_ref() != Some(&backup) || before.staged.as_ref() != Some(&staged)
-        || before.status != LaunchPreparationStatus::StageVerified {
+    if before.mount != mount
+        || before.active != active
+        || before.backup.as_ref() != Some(&backup)
+        || before.staged.as_ref() != Some(&staged)
+        || before.status != LaunchPreparationStatus::StageVerified
+    {
         return Err("fixture preparation evidence changed before final checkpoint".into());
     }
     publish(ws, 3, &active, Some(&backup), Some(&staged))?;
@@ -347,7 +439,10 @@ fn prepare(ws: &Workspace, stop: LaunchPreparationStop) -> Result<LaunchPreparat
 }
 
 /// Generate a new private synthetic transaction workspace; never accept game data.
-pub fn run_launch_preparation_fixture(parent: &Path, stop: LaunchPreparationStop) -> Result<LaunchPreparationReport, String> {
+pub fn run_launch_preparation_fixture(
+    parent: &Path,
+    stop: LaunchPreparationStop,
+) -> Result<LaunchPreparationReport, String> {
     let ws = Workspace::new_with_prefix(parent, PREFIX)?;
     prepare(&ws, stop).map_err(|e| format!("{e}; workspace retained: {}", ws.path.display()))
 }
@@ -372,7 +467,13 @@ mod tests {
         let parent_meta = fs::symlink_metadata(parent).unwrap();
         let uid = parent_meta.uid();
         let directory = File::open(&path).unwrap();
-        Workspace { path, parent: parent.to_owned(), parent_meta, directory, uid }
+        Workspace {
+            path,
+            parent: parent.to_owned(),
+            parent_meta,
+            directory,
+            uid,
+        }
     }
 
     #[test]
@@ -380,9 +481,17 @@ mod tests {
         use LaunchPreparationStatus::*;
         for (stop, expected, count) in [
             (LaunchPreparationStop::AfterIntent, IntentOnly, 1),
-            (LaunchPreparationStop::AfterBackupBeforeRecord, BackupUnrecorded, 1),
+            (
+                LaunchPreparationStop::AfterBackupBeforeRecord,
+                BackupUnrecorded,
+                1,
+            ),
             (LaunchPreparationStop::AfterBackup, BackupVerified, 2),
-            (LaunchPreparationStop::AfterStageBeforeRecord, StageUnrecorded, 2),
+            (
+                LaunchPreparationStop::AfterStageBeforeRecord,
+                StageUnrecorded,
+                2,
+            ),
             (LaunchPreparationStop::AfterStage, StageVerified, 3),
             (LaunchPreparationStop::Prepared, Prepared, 4),
         ] {
@@ -401,7 +510,12 @@ mod tests {
     fn rejects_corrupt_payload_and_recreated_identical_original() {
         let tmp = tempfile::tempdir().unwrap();
         let ws = workspace(tmp.path());
-        assert_eq!(prepare(&ws, LaunchPreparationStop::Prepared).unwrap().status, LaunchPreparationStatus::Prepared);
+        assert_eq!(
+            prepare(&ws, LaunchPreparationStop::Prepared)
+                .unwrap()
+                .status,
+            LaunchPreparationStatus::Prepared
+        );
         fs::write(ws.path.join(STAGED), b"corrupt").unwrap();
         assert_eq!(reconcile(&ws).status, LaunchPreparationStatus::Conflict);
         assert_eq!(fs::read(ws.path.join(STAGED)).unwrap(), b"corrupt");
