@@ -243,30 +243,48 @@ fn protected_user_session_process(proc: &Path, path: &Path, status: &str, uid: u
 // UID, invocation, trusted package location and user-manager ancestry.
 fn exact_user_service(path: &Path, uid: u32, slice: &str, service: &str) -> bool {
     let expected = format!("0::/user.slice/user-{uid}.slice/user@{uid}.service/{slice}/{service}");
-    fs::read_to_string(path.join("cgroup"))
-        .is_ok_and(|v| v.lines().any(|line| line == expected))
+    fs::read_to_string(path.join("cgroup")).is_ok_and(|v| v.lines().any(|line| line == expected))
 }
 
 fn bounded_args(path: &Path) -> Option<Vec<Vec<u8>>> {
     let file = fs::File::open(path.join("cmdline")).ok()?;
     let mut bytes = Vec::new();
     file.take(65537).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > 65536 { return None; }
-    Some(bytes.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| a.to_vec()).collect())
+    if bytes.len() > 65536 {
+        return None;
+    }
+    Some(
+        bytes
+            .split(|b| *b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| a.to_vec())
+            .collect(),
+    )
 }
 
 fn trusted_system_executable(path: &Path, candidates: &[&str]) -> bool {
-    let Some(args) = bounded_args(path) else { return false; };
-    let Some(arg) = args.first() else { return false; };
+    let Some(args) = bounded_args(path) else {
+        return false;
+    };
+    let Some(arg) = args.first() else {
+        return false;
+    };
     let exe = fs::read_link(path.join("exe"));
     candidates.iter().any(|candidate| {
         let trusted = Path::new(candidate);
-        let Ok(resolved) = fs::canonicalize(trusted) else { return false; };
-        if !resolved.starts_with("/usr") || !fs::metadata(&resolved).is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0) {
+        let Ok(resolved) = fs::canonicalize(trusted) else {
+            return false;
+        };
+        if !resolved.starts_with("/usr")
+            || !fs::metadata(&resolved)
+                .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
+        {
             return false;
         }
         let absolute = arg.as_slice() == candidate.as_bytes();
-        let basename = trusted.file_name().is_some_and(|n| n.as_encoded_bytes() == arg.as_slice());
+        let basename = trusted
+            .file_name()
+            .is_some_and(|n| n.as_encoded_bytes() == arg.as_slice());
         match &exe {
             Ok(actual) => actual == &resolved && (absolute || basename),
             // For protected processes the kernel executable link may itself
@@ -281,12 +299,22 @@ fn trusted_system_executable(path: &Path, candidates: &[&str]) -> bool {
 fn user_manager_ancestry(proc: &Path, status: &str, uid: u32) -> bool {
     let mut parent = status_field(status, "PPid:").and_then(|s| s.parse::<u32>().ok());
     for _ in 0..8 {
-        let Some(pid) = parent else { return false; };
-        if pid <= 1 { return false; }
+        let Some(pid) = parent else {
+            return false;
+        };
+        if pid <= 1 {
+            return false;
+        }
         let path = proc.join(pid.to_string());
-        let Ok(status) = fs::read_to_string(path.join("status")) else { return false; };
-        if systemd_user_manager(&path, &status, uid) { return true; }
-        if uids(&status) != Some([uid; 4]) { return false; }
+        let Ok(status) = fs::read_to_string(path.join("status")) else {
+            return false;
+        };
+        if systemd_user_manager(&path, &status, uid) {
+            return true;
+        }
+        if uids(&status) != Some([uid; 4]) {
+            return false;
+        }
         parent = status_field(&status, "PPid:").and_then(|s| s.parse::<u32>().ok());
     }
     false
@@ -295,24 +323,44 @@ fn user_manager_ancestry(proc: &Path, status: &str, uid: u32) -> bool {
 fn proc_start_time(path: &Path) -> Option<u64> {
     let raw = fs::read_to_string(path.join("stat")).ok()?;
     // Field 2 is parenthesized and may itself contain parentheses.
-    raw.rsplit_once(')')?.1.split_ascii_whitespace().nth(19)?.parse().ok()
+    raw.rsplit_once(')')?
+        .1
+        .split_ascii_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
 }
 
 fn protected_desktop_process(
-    proc: &Path, path: &Path, status: &str, uid: u32,
+    proc: &Path,
+    path: &Path,
+    status: &str,
+    uid: u32,
     trusted: impl Fn(&Path, &[&str]) -> bool,
 ) -> bool {
-    let Some(start) = proc_start_time(path) else { return false; };
+    let Some(start) = proc_start_time(path) else {
+        return false;
+    };
     let name = status_field(status, "Name:");
     let ids = uids(status);
     let ordinary = ids == Some([uid; 4]) && user_manager_ancestry(proc, status, uid);
     let matched = match name {
-        Some("kwin_wayland") => ordinary
-            && exact_user_service(path, uid, "session.slice", "plasma-kwin_wayland.service")
-            && trusted(path, &["/usr/bin/kwin_wayland"]),
-        Some("polkit-kde-auth") => ordinary
-            && exact_user_service(path, uid, "background.slice", "plasma-polkit-agent.service")
-            && trusted(path, &["/usr/lib/polkit-kde-authentication-agent-1", "/usr/libexec/polkit-kde-authentication-agent-1"]),
+        Some("kwin_wayland") => {
+            ordinary
+                && exact_user_service(path, uid, "session.slice", "plasma-kwin_wayland.service")
+                && trusted(path, &["/usr/bin/kwin_wayland"])
+        }
+        Some("polkit-kde-auth") => {
+            ordinary
+                && exact_user_service(path, uid, "background.slice", "plasma-polkit-agent.service")
+                && trusted(
+                    path,
+                    &[
+                        "/usr/lib/polkit-kde-authentication-agent-1",
+                        "/usr/libexec/polkit-kde-authentication-agent-1",
+                    ],
+                )
+        }
         Some("fusermount3") => {
             // A user-associated privileged FUSE helper is not globally exempt.
             // Require the document portal as the direct same-user parent,
@@ -321,23 +369,35 @@ fn protected_desktop_process(
             let matching_uid = ids.is_some_and(|v| v[0] == uid && v[1] == 0);
             let mount_arg = format!("/run/user/{uid}/doc");
             let parent = status_field(status, "PPid:").and_then(|v| v.parse::<u32>().ok());
-            matching_uid && exact_user_service(path, uid, "session.slice", portal)
+            matching_uid
+                && exact_user_service(path, uid, "session.slice", portal)
                 && trusted(path, &["/usr/bin/fusermount3"])
-                && bounded_args(path).is_some_and(|args| args.iter().any(|arg| arg == mount_arg.as_bytes()))
+                && bounded_args(path)
+                    .is_some_and(|args| args.iter().any(|arg| arg == mount_arg.as_bytes()))
                 && parent.is_some_and(|pid| {
                     let parent = proc.join(pid.to_string());
-                    let Ok(pstatus) = fs::read_to_string(parent.join("status")) else { return false; };
+                    let Ok(pstatus) = fs::read_to_string(parent.join("status")) else {
+                        return false;
+                    };
                     uids(&pstatus) == Some([uid; 4])
                         && exact_user_service(&parent, uid, "session.slice", portal)
-                        && trusted(&parent, &["/usr/lib/xdg-document-portal", "/usr/libexec/xdg-document-portal"])
+                        && trusted(
+                            &parent,
+                            &[
+                                "/usr/lib/xdg-document-portal",
+                                "/usr/libexec/xdg-document-portal",
+                            ],
+                        )
                         && user_manager_ancestry(proc, &pstatus, uid)
                 })
         }
         _ => false,
     };
-    matched && proc_start_time(path) == Some(start)
+    matched
+        && proc_start_time(path) == Some(start)
         && fs::read_to_string(path.join("status")).is_ok_and(|v| {
-            uids(&v) == ids && status_field(&v, "Name:") == name
+            uids(&v) == ids
+                && status_field(&v, "Name:") == name
                 && status_field(&v, "PPid:") == status_field(status, "PPid:")
         })
 }
@@ -519,7 +579,13 @@ fn runtime_snapshot_with(
             Err(e)
                 if e.kind() == ErrorKind::PermissionDenied
                     && (protected_user_session_process(proc, &path, &status, uid)
-                        || protected_desktop_process(proc, &path, &status, uid, trusted_system_executable)) =>
+                        || protected_desktop_process(
+                            proc,
+                            &path,
+                            &status,
+                            uid,
+                            trusted_system_executable,
+                        )) =>
             {
                 protected.push(pid);
             }
@@ -560,18 +626,24 @@ pub struct SteamShutdownReport {
 // independently discovered canonical native root. Never invoke the launcher
 // merely because a Wine process or an arbitrary process name was observed.
 fn client_executable(root: &Path, exe: &Path) -> bool {
-    ["ubuntu12_32", "ubuntu12_64", "steamrt64"].iter().any(|dir| exe.starts_with(root.join(dir)))
+    ["ubuntu12_32", "ubuntu12_64", "steamrt64"]
+        .iter()
+        .any(|dir| exe.starts_with(root.join(dir)))
         && !exe.starts_with(root.join("steamapps"))
 }
 
 fn native_client_observed(proc: &Path, root: &Path, uid: u32, pids: &[u32]) -> bool {
     pids.iter().any(|pid| {
         let path = proc.join(pid.to_string());
-        let Ok(status) = fs::read_to_string(path.join("status")) else { return false; };
+        let Ok(status) = fs::read_to_string(path.join("status")) else {
+            return false;
+        };
         if uids(&status) != Some([uid; 4]) || status_field(&status, "Name:") != Some("steam") {
             return false;
         }
-        let Ok(exe) = fs::read_link(path.join("exe")) else { return false; };
+        let Ok(exe) = fs::read_link(path.join("exe")) else {
+            return false;
+        };
         client_executable(root, &exe)
             && exe.file_name().is_some_and(|name| name == "steam")
             && proc_start_time(&path).is_some()
@@ -581,7 +653,11 @@ fn native_client_observed(proc: &Path, root: &Path, uid: u32, pids: &[u32]) -> b
 /// Send only Steam's normal native shutdown request, with explicit consent.
 /// Never signal/kill a process or use an arbitrary executable. No apply.
 pub fn request_steam_shutdown(approved: bool) -> Result<SteamShutdownReport, String> {
-    use std::{process::Stdio, thread, time::{Duration, Instant}};
+    use std::{
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
     if !approved {
         return Err("Explicit --approve-steam-shutdown required. Save and exit games and finish downloads/cloud synchronization first.".into());
     }
@@ -598,47 +674,84 @@ pub fn request_steam_shutdown(approved: bool) -> Result<SteamShutdownReport, Str
         // Refuse known compatibility-runtime identities. Native Steam and
         // helper processes can still have Steam markers; user consent attests
         // that games have been exited and pending work saved.
-        let known_client = native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids);
+        let known_client =
+            native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids);
         let game_runtime = before.active_pids.iter().any(|pid| {
             let path = proc.join(pid.to_string());
-            fs::read_to_string(path.join("status")).ok()
+            fs::read_to_string(path.join("status"))
+                .ok()
                 .and_then(|s| status_field(&s, "Name:").map(str::to_owned))
                 .is_none_or(|n| {
                     let n = n.to_ascii_lowercase();
-                    !matches!(n.as_str(), "steam" | "steamwebhelper" | "steam-runtime-l" | "steam-runtime-s")
-                        || !fs::read_link(path.join("exe")).is_ok_and(|p| client_executable(&inventory.steam_root, &p))
+                    !matches!(
+                        n.as_str(),
+                        "steam" | "steamwebhelper" | "steam-runtime-l" | "steam-runtime-s"
+                    ) || !fs::read_link(path.join("exe"))
+                        .is_ok_and(|p| client_executable(&inventory.steam_root, &p))
                 })
         });
         let launcher = Path::new("/usr/bin/steam");
-        let trusted_launcher = fs::canonicalize(launcher).is_ok_and(|p| p.starts_with("/usr") && fs::metadata(p)
-            .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0));
-        if known_client && !game_runtime && trusted_launcher
-            && native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids) {
-            match Command::new(launcher).arg("-shutdown").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        let trusted_launcher = fs::canonicalize(launcher).is_ok_and(|p| {
+            p.starts_with("/usr")
+                && fs::metadata(p)
+                    .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
+        });
+        if known_client
+            && !game_runtime
+            && trusted_launcher
+            && native_client_observed(proc, &inventory.steam_root, uid, &before.active_pids)
+        {
+            match Command::new(launcher)
+                .arg("-shutdown")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
                 Ok(mut child) => {
                     let deadline = Instant::now() + Duration::from_secs(8);
                     loop {
                         match child.try_wait() {
                             Ok(Some(status)) => {
-                                state = if status.success() { SteamShutdownStatus::RequestSent } else { SteamShutdownStatus::RequestFailed };
+                                state = if status.success() {
+                                    SteamShutdownStatus::RequestSent
+                                } else {
+                                    SteamShutdownStatus::RequestFailed
+                                };
                                 break;
                             }
-                            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(200)),
+                            Ok(None) if Instant::now() < deadline => {
+                                thread::sleep(Duration::from_millis(200))
+                            }
                             Ok(None) => {
                                 state = SteamShutdownStatus::RequestPending;
                                 break;
                             }
-                            Err(_) => { state = SteamShutdownStatus::RequestFailed; break; }
+                            Err(_) => {
+                                state = SteamShutdownStatus::RequestFailed;
+                                break;
+                            }
                         }
                     }
                     detail = "Normal native steam -shutdown request attempted. No force termination or automatic restart. A successful launcher exit is not proof that Steam is closed; recheck independently.".into();
                 }
-                Err(_) => { state = SteamShutdownStatus::RequestFailed; detail = "Native shutdown launcher failed to start; no force termination.".into(); }
+                Err(_) => {
+                    state = SteamShutdownStatus::RequestFailed;
+                    detail =
+                        "Native shutdown launcher failed to start; no force termination.".into();
+                }
             }
         }
     }
     let after = runtime_check()?;
-    Ok(SteamShutdownReport { schema_version: 1, status: state, before, after, detail, write_authorized: false })
+    Ok(SteamShutdownReport {
+        schema_version: 1,
+        status: state,
+        before,
+        after,
+        detail,
+        write_authorized: false,
+    })
 }
 
 fn ordinary_directory(path: &Path) -> Result<fs::Metadata, String> {
@@ -1105,22 +1218,40 @@ mod tests {
         fs::create_dir(&path).unwrap();
         let status = "Name:\tkwin_wayland\nState:\tS\nPPid:\t3187\nUid:\t1000 1000 1000 1000\n";
         fs::write(path.join("status"), status).unwrap();
-        fs::write(path.join("stat"), format!("4000 (kwin_wayland) S {} 100", ["0"; 18].join(" "))).unwrap();
+        fs::write(
+            path.join("stat"),
+            format!("4000 (kwin_wayland) S {} 100", ["0"; 18].join(" ")),
+        )
+        .unwrap();
         fs::write(path.join("cgroup"), "0::/user.slice/user-1000.slice/user@1000.service/session.slice/plasma-kwin_wayland.service\n").unwrap();
         let trusted = |_: &Path, paths: &[&str]| paths == ["/usr/bin/kwin_wayland"];
-        assert!(protected_desktop_process(proc, &path, status, 1000, trusted));
-        assert!(!protected_desktop_process(proc, &path, status, 1000, |_, _| false));
+        assert!(protected_desktop_process(
+            proc, &path, status, 1000, trusted
+        ));
+        assert!(!protected_desktop_process(
+            proc,
+            &path,
+            status,
+            1000,
+            |_, _| false
+        ));
         fs::write(path.join("cgroup"), "0::/unrelated.scope\n").unwrap();
-        assert!(!protected_desktop_process(proc, &path, status, 1000, trusted));
+        assert!(!protected_desktop_process(
+            proc, &path, status, 1000, trusted
+        ));
         fs::write(path.join("cgroup"), "0::/user.slice/user-1000.slice/user@1000.service/session.slice/plasma-kwin_wayland.service\n").unwrap();
         let changed = status.replace("3187", "9999");
         fs::write(path.join("status"), &changed).unwrap();
-        assert!(!protected_desktop_process(proc, &path, &changed, 1000, trusted));
+        assert!(!protected_desktop_process(
+            proc, &path, &changed, 1000, trusted
+        ));
     }
 
     #[test]
     fn shutdown_requires_consent_before_any_runtime_or_launcher_action() {
-        assert!(request_steam_shutdown(false).unwrap_err().contains("approve-steam-shutdown"));
+        assert!(request_steam_shutdown(false)
+            .unwrap_err()
+            .contains("approve-steam-shutdown"));
     }
 
     #[test]

@@ -1,18 +1,19 @@
 use cacheshift_core::{
     app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation,
-    launch_apply_check, launch_preflight, launch_preview, launch_stage, launch_stage_review, plan, preflight,
-    reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
-    run_launch_fixture, run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
-    run_transaction_fixture, runtime_check, request_steam_shutdown, scan, shader_compare, shader_plan, shader_report,
-    shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
-    track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
-    JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
+    launch_apply_check, launch_preflight, launch_preview, launch_stage, launch_stage_review, plan,
+    preflight, reconcile_fixture_journal, reconcile_recovery_fixture, request_steam_shutdown,
+    review_library_move, run_copy_fixture, run_launch_fixture, run_launch_preparation_fixture,
+    run_rollback_fixture, run_switch_fixture, run_transaction_fixture, runtime_check, scan,
+    shader_compare, shader_plan, shader_report, shader_runtime, shader_snapshot, track_add,
+    track_list, track_rebind_with_offline_ack, track_review, CopyFixtureReport, FixtureStop, Game,
+    GraphicsBackend, Inventory, JournalReport, JournalStage, LaunchFixtureScenario,
+    LaunchFixtureStatus, LaunchGateReport, LaunchGateStatus, LaunchPreflightStatus,
     LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, LaunchPreviewStatus,
-    LaunchStageReport, LaunchStageStatus, LaunchGateReport, LaunchGateStatus, SteamShutdownStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport,
+    LaunchStageReport, LaunchStageStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport,
     PreflightStatus, Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus,
     RollbackFixtureReport, RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison,
-    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SwitchFixtureReport,
-    SwitchStage, SwitchStop, TrackingSummary,
+    ShaderPlan, ShaderPlanOptions, ShaderReport, ShaderRuntimeReport, SteamShutdownStatus,
+    SwitchFixtureReport, SwitchStage, SwitchStop, TrackingSummary,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -1141,16 +1142,28 @@ fn launch_stage_text(report: &LaunchStageReport) {
 }
 
 fn launch_gate_text(report: &LaunchGateReport) {
-    println!("Launch application gate: {} | {:?}", report.app_id, report.status);
+    println!(
+        "Launch application gate: {} | {:?}",
+        report.app_id, report.status
+    );
     println!("Workspace: {}", report.workspace.display());
     println!("Retained copy verified: {}", report.retained_verified);
-    println!("Current source verified: {}", report.current_source_verified);
+    println!(
+        "Current source verified: {}",
+        report.current_source_verified
+    );
     for library in &report.offline_libraries {
         println!("Known offline library: {}", library.display());
     }
-    println!("Exact offline acknowledgement: {}", report.offline_ack_valid);
+    println!(
+        "Exact offline acknowledgement: {}",
+        report.offline_ack_valid
+    );
     println!("Inventory verified: {}", report.inventory_verified);
-    println!("Runtime before: {:?} | {}", report.runtime_before.status, report.runtime_before.detail);
+    println!(
+        "Runtime before: {:?} | {}",
+        report.runtime_before.status, report.runtime_before.detail
+    );
     if let Some(after) = &report.runtime_after {
         println!("Runtime after: {:?} | {}", after.status, after.detail);
     }
@@ -1165,26 +1178,40 @@ fn launch_gate_text(report: &LaunchGateReport) {
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
-    if let Command::SteamShutdown { approve_steam_shutdown } = &cli.command {
+    if let Command::SteamShutdown {
+        approve_steam_shutdown,
+    } = &cli.command
+    {
         if cli.steam_root.is_some() {
-            return Err("steam-shutdown detects the native Steam client; --steam-root is not accepted".into());
+            return Err(
+                "steam-shutdown detects the native Steam client; --steam-root is not accepted"
+                    .into(),
+            );
         }
         let report = request_steam_shutdown(*approve_steam_shutdown)?;
         if matches!(cli.format, Format::Json) {
             json(&report)?;
         } else {
             println!("Native Steam shutdown: {:?}", report.status);
-            println!("Before: {:?} | {}", report.before.status, report.before.detail);
+            println!(
+                "Before: {:?} | {}",
+                report.before.status, report.before.detail
+            );
             println!("After: {:?} | {}", report.after.status, report.after.detail);
             println!("{}", report.detail);
             println!("No force termination or live apply authorization.");
         }
-        return Ok(if matches!(report.status, SteamShutdownStatus::NotRunningObserved | SteamShutdownStatus::RequestSent)
-            && report.after.status == RuntimeStatus::NoMatchingProcessObserved {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
+        return Ok(
+            if matches!(
+                report.status,
+                SteamShutdownStatus::NotRunningObserved | SteamShutdownStatus::RequestSent
+            ) && report.after.status == RuntimeStatus::NoMatchingProcessObserved
+            {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            },
+        );
     }
 
     let preparation_report = match &cli.command {
@@ -1901,12 +1928,31 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
         }
         Command::LaunchApplyCheck {
-            app_id, workspace, ack_offline_library, profile, backend, nvidia, destination, reserve_gib, library, account,
+            app_id,
+            workspace,
+            ack_offline_library,
+            profile,
+            backend,
+            nvidia,
+            destination,
+            reserve_gib,
+            library,
+            account,
         } => {
             let game = select_game(&inventory, app_id, library.as_ref())?;
-            let report = launch_apply_check(game, ShaderPlanOptions {
-                profile: profile.into(), backend: backend.into(), nvidia, destination, reserve_gib, account,
-            }, &workspace, &ack_offline_library)?;
+            let report = launch_apply_check(
+                game,
+                ShaderPlanOptions {
+                    profile: profile.into(),
+                    backend: backend.into(),
+                    nvidia,
+                    destination,
+                    reserve_gib,
+                    account,
+                },
+                &workspace,
+                &ack_offline_library,
+            )?;
             if matches!(cli.format, Format::Json) {
                 json(&report)?;
             } else {

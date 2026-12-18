@@ -667,16 +667,30 @@ pub struct LaunchGateReport {
 }
 
 fn offline_review(inventory: &Inventory, acknowledged: &[PathBuf]) -> (Vec<PathBuf>, bool, bool) {
-    let mut offline: Vec<_> = inventory.libraries.iter().filter(|l| l.availability == LibraryAvailability::Offline).map(|l| l.path.clone()).collect();
+    let mut offline: Vec<_> = inventory
+        .libraries
+        .iter()
+        .filter(|l| l.availability == LibraryAvailability::Offline)
+        .map(|l| l.path.clone())
+        .collect();
     offline.sort();
     let expected: BTreeSet<_> = offline.iter().cloned().collect();
     let supplied: BTreeSet<_> = acknowledged.iter().cloned().collect();
     let exact = supplied.len() == acknowledged.len() && supplied == expected;
-    let inventory_verified = inventory.warnings.is_empty() && inventory.libraries.iter().all(|l| l.availability != LibraryAvailability::Unknown);
+    let inventory_verified = inventory.warnings.is_empty()
+        && inventory
+            .libraries
+            .iter()
+            .all(|l| l.availability != LibraryAvailability::Unknown);
     (offline, exact, inventory_verified)
 }
 
-fn gate_status(hard: bool, runtime: &[crate::RuntimeStatus], inventory_verified: bool, ack_valid: bool) -> LaunchGateStatus {
+fn gate_status(
+    hard: bool,
+    runtime: &[crate::RuntimeStatus],
+    inventory_verified: bool,
+    ack_valid: bool,
+) -> LaunchGateStatus {
     use crate::RuntimeStatus::*;
     if hard || runtime.contains(&Active) || !inventory_verified {
         LaunchGateStatus::Blocked
@@ -692,53 +706,92 @@ fn gate_status(hard: bool, runtime: &[crate::RuntimeStatus], inventory_verified:
 // A final read-only gate, not a durable authorization token. Shared workspace
 // lock covers the complete observation. The eventual commit must reacquire
 // exclusive coordination and rerun every relevant check at the write boundary.
-pub fn launch_apply_check(game: &Game, options: ShaderPlanOptions, workspace: &Path, acknowledged: &[PathBuf]) -> Result<LaunchGateReport, String> {
-    if options.account.is_none() { return Err("explicit --account required for application gate".into()); }
+pub fn launch_apply_check(
+    game: &Game,
+    options: ShaderPlanOptions,
+    workspace: &Path,
+    acknowledged: &[PathBuf],
+) -> Result<LaunchGateReport, String> {
+    if options.account.is_none() {
+        return Err("explicit --account required for application gate".into());
+    }
     let ws = open_retained(workspace, PREFIX)?;
     lock(&ws, false)?;
     let runtime_before = crate::runtime_check()?;
     let mut report = LaunchGateReport {
-        schema_version: 1, app_id: game.app_id, workspace: ws.path.clone(),
-        status: LaunchGateStatus::Conflict, retained_verified: false, current_source_verified: false,
-        offline_libraries: vec![], offline_ack_valid: false, inventory_verified: false,
-        runtime_before, runtime_after: None, preflight: None, detail: String::new(), write_authorized: false,
+        schema_version: 1,
+        app_id: game.app_id,
+        workspace: ws.path.clone(),
+        status: LaunchGateStatus::Conflict,
+        retained_verified: false,
+        current_source_verified: false,
+        offline_libraries: vec![],
+        offline_ack_valid: false,
+        inventory_verified: false,
+        runtime_before,
+        runtime_after: None,
+        preflight: None,
+        detail: String::new(),
+        write_authorized: false,
     };
     let (intent, complete) = match verified_bundle(&ws) {
         Ok(result) => result,
-        Err(reason) => { report.detail = reason; return Ok(report); }
+        Err(reason) => {
+            report.detail = reason;
+            return Ok(report);
+        }
     };
     report.retained_verified = true;
     report.status = LaunchGateStatus::Stale;
-    report.detail = "Retained stage is stale or current evidence changed; prepare a fresh stage.".into();
+    report.detail =
+        "Retained stage is stale or current evidence changed; prepare a fresh stage.".into();
     let (inventory, _, candidate) = fresh_candidate(game, options.clone())?;
     let (offline, ack_valid, inventory_verified) = offline_review(&inventory, acknowledged);
     report.offline_libraries = offline;
     report.offline_ack_valid = ack_valid;
     report.inventory_verified = inventory_verified;
-    let Some(candidate) = candidate else { return Ok(report); };
+    let Some(candidate) = candidate else {
+        return Ok(report);
+    };
     if candidate.source != intent.source
         || ws.read(ORIGINAL)?.bytes != candidate.material.source.text.as_bytes()
-        || ws.read(PROPOSED)?.bytes != candidate.material.proposed.as_bytes() { return Ok(report); }
+        || ws.read(PROPOSED)?.bytes != candidate.material.proposed.as_bytes()
+    {
+        return Ok(report);
+    }
     validate_parent(&ws.parent, &inventory, &candidate.source)?;
     let preflight = crate::launch_preflight(game, options.clone())?;
     let (refreshed, _, after) = fresh_candidate(game, options)?;
     let (offline_after, ack_after, inventory_after) = offline_review(&refreshed, acknowledged);
-    if !after.as_ref().is_some_and(|c| same_candidate(&candidate, c))
-        || offline_after != report.offline_libraries || ack_after != ack_valid || inventory_after != inventory_verified
-        || verified_bundle(&ws)? != (intent, complete) {
+    if !after
+        .as_ref()
+        .is_some_and(|c| same_candidate(&candidate, c))
+        || offline_after != report.offline_libraries
+        || ack_after != ack_valid
+        || inventory_after != inventory_verified
+        || verified_bundle(&ws)? != (intent, complete)
+    {
         report.preflight = Some(preflight);
         return Ok(report);
     }
     validate_parent(&ws.parent, &refreshed, &candidate.source)?;
     report.current_source_verified = true;
     let runtime_after = crate::runtime_check()?;
-    let mut observed = vec![report.runtime_before.status, preflight.runtime_before.status, runtime_after.status];
-    if let Some(r) = &preflight.runtime_after { observed.push(r.status); }
+    let mut observed = vec![
+        report.runtime_before.status,
+        preflight.runtime_before.status,
+        runtime_after.status,
+    ];
+    if let Some(r) = &preflight.runtime_after {
+        observed.push(r.status);
+    }
     // A deferred inventory check can be resolved ONLY by the exact
     // unchanged offline acknowledgement above. An unknown library or warning
     // remains a blocker. Missing preflight recheck is never treated as ready.
-    let hard = matches!(preflight.status, crate::LaunchPreflightStatus::NotApplicable | crate::LaunchPreflightStatus::Blocked)
-        || preflight.runtime_after.is_none();
+    let hard = matches!(
+        preflight.status,
+        crate::LaunchPreflightStatus::NotApplicable | crate::LaunchPreflightStatus::Blocked
+    ) || preflight.runtime_after.is_none();
     report.status = gate_status(hard, &observed, inventory_verified, ack_valid);
     report.runtime_after = Some(runtime_after);
     report.preflight = Some(preflight);
@@ -760,25 +813,65 @@ mod tests {
     fn gate_never_overrides_runtime_or_inventory_unknown_with_acknowledgement() {
         use crate::RuntimeStatus::*;
         use LaunchGateStatus::*;
-        assert_eq!(gate_status(false, &[Active, NoMatchingProcessObserved], true, true), Blocked);
-        assert_eq!(gate_status(false, &[Unverified, NoMatchingProcessObserved], true, true), RuntimeUnverified);
-        assert_eq!(gate_status(false, &[NoMatchingProcessObserved], false, true), Blocked);
-        assert_eq!(gate_status(true, &[NoMatchingProcessObserved], true, true), Blocked);
-        assert_eq!(gate_status(false, &[NoMatchingProcessObserved], true, false), OfflineAcknowledgementRequired);
-        assert_eq!(gate_status(false, &[NoMatchingProcessObserved], true, true), ObservedReady);
+        assert_eq!(
+            gate_status(false, &[Active, NoMatchingProcessObserved], true, true),
+            Blocked
+        );
+        assert_eq!(
+            gate_status(false, &[Unverified, NoMatchingProcessObserved], true, true),
+            RuntimeUnverified
+        );
+        assert_eq!(
+            gate_status(false, &[NoMatchingProcessObserved], false, true),
+            Blocked
+        );
+        assert_eq!(
+            gate_status(true, &[NoMatchingProcessObserved], true, true),
+            Blocked
+        );
+        assert_eq!(
+            gate_status(false, &[NoMatchingProcessObserved], true, false),
+            OfflineAcknowledgementRequired
+        );
+        assert_eq!(
+            gate_status(false, &[NoMatchingProcessObserved], true, true),
+            ObservedReady
+        );
     }
 
     #[test]
     fn offline_ack_requires_exact_unique_known_offline_paths_and_no_warnings() {
-        let mut inventory = Inventory { schema_version: 1, steam_root: "/steam".into(),
-            libraries: vec![crate::Library { path: "/offline".into(), resolved_path: None,
-                availability: LibraryAvailability::Offline, mount: None, reason: None }],
-            games: vec![], gpus: vec![], warnings: vec![] };
+        let mut inventory = Inventory {
+            schema_version: 1,
+            steam_root: "/steam".into(),
+            libraries: vec![crate::Library {
+                path: "/offline".into(),
+                resolved_path: None,
+                availability: LibraryAvailability::Offline,
+                mount: None,
+                reason: None,
+            }],
+            games: vec![],
+            gpus: vec![],
+            warnings: vec![],
+        };
         let path = PathBuf::from("/offline");
-        assert_eq!(offline_review(&inventory, &[]), (vec![path.clone()], false, true));
-        assert_eq!(offline_review(&inventory, &[path.clone(), path.clone()]), (vec![path.clone()], false, true));
-        assert_eq!(offline_review(&inventory, &[path.clone(), "/extra".into()]), (vec![path.clone()], false, true));
-        assert_eq!(offline_review(&inventory, std::slice::from_ref(&path)), (vec![path.clone()], true, true));
+        assert_eq!(
+            offline_review(&inventory, &[]),
+            (vec![path.clone()], false, true)
+        );
+        assert_eq!(
+            offline_review(&inventory, &[path.clone(), path.clone()]),
+            (vec![path.clone()], false, true)
+        );
+        assert_eq!(
+            offline_review(&inventory, &[path.clone(), "/extra".into()]),
+            (vec![path.clone()], false, true)
+        );
+        assert_eq!(
+            offline_review(&inventory, std::slice::from_ref(&path)),
+            (vec![path.clone()], true, true)
+        );
         inventory.libraries[0].availability = LibraryAvailability::Unknown;
         assert!(!offline_review(&inventory, &[]).2);
         inventory.libraries[0].availability = LibraryAvailability::Online;

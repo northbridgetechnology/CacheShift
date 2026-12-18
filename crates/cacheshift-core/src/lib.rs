@@ -40,15 +40,19 @@ pub use launch_preflight::{launch_preflight, LaunchPreflightReport, LaunchPrefli
 pub use launch_preview::{
     launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus,
 };
-pub use launch_stage::{launch_apply_check, launch_stage, launch_stage_review, LaunchGateReport, LaunchGateStatus, LaunchStageReport, LaunchStageStatus};
+pub use launch_stage::{
+    launch_apply_check, launch_stage, launch_stage_review, LaunchGateReport, LaunchGateStatus,
+    LaunchStageReport, LaunchStageStatus,
+};
 pub use library_move::{
     capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus,
     PrefixContinuity,
 };
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
 pub use preflight::{
-    preflight, runtime_check, request_steam_shutdown, Check, CheckState, PreflightReport, PreflightStatus,
-    RuntimeCheckReport, RuntimeStatus, SteamShutdownReport, SteamShutdownStatus, TreeSummary,
+    preflight, request_steam_shutdown, runtime_check, Check, CheckState, PreflightReport,
+    PreflightStatus, RuntimeCheckReport, RuntimeStatus, SteamShutdownReport, SteamShutdownStatus,
+    TreeSummary,
 };
 pub use shader::{shader_report, CacheSample, ShaderObservation, ShaderReport};
 pub use shader_plan::{
