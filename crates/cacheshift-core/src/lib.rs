@@ -5,6 +5,7 @@ mod fixture_journal;
 mod keyvalues;
 mod launch;
 mod launch_fixture;
+mod launch_preflight;
 mod launch_preview;
 mod library_move;
 mod planner;
@@ -31,6 +32,7 @@ pub use fixture_journal::{
 pub use launch_fixture::{
     run_launch_fixture, LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus,
 };
+pub use launch_preflight::{launch_preflight, LaunchPreflightReport, LaunchPreflightStatus};
 pub use launch_preview::{
     launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus,
 };
@@ -39,7 +41,7 @@ pub use library_move::{
     PrefixContinuity,
 };
 pub use planner::{app_class, plan, AppClass, Capacity, Plan, PlanStep, Profile};
-pub use preflight::{preflight, Check, CheckState, PreflightReport, PreflightStatus, TreeSummary};
+pub use preflight::{preflight, runtime_check, Check, CheckState, PreflightReport, PreflightStatus, RuntimeCheckReport, RuntimeStatus, TreeSummary};
 pub use shader::{shader_report, CacheSample, ShaderObservation, ShaderReport};
 pub use shader_plan::{
     shader_plan, GraphicsBackend, ShaderPlan, ShaderPlanOptions, ShaderPlanStep, ShaderTarget,

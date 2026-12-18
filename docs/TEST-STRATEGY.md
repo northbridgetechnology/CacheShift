@@ -72,3 +72,6 @@ M5.5 tests scoped quoted-value spans with BOM, CRLF, Unicode, comments and escap
 M5.6 tests two simultaneous literal insertions, absent-field insertion and no-op, missing/duplicate app and unsafe field refusal, owned regular-file reads, changed-content and inode detection, symlink/hard-link/permission/size refusal. The synthetic HDD-to-SSD launch-preview script runs five end-to-end cases and compares the VDF SHA-256 and empty destination after every invocation.
 
 M5.6 refinement explicitly tests rejection of group/world-writable configuration directories, then successful read-only observation after making the synthetic directory private. The integration fixture verifies its own modes/UID before running.
+
+
+M5.7 tests bounded initial-environment reads and runtime status precedence, config-volume advisory capacity arithmetic, same supported writable mount and stale/external mount refusal, and the distinction between hard blocks, runtime uncertainty, inventory uncertainty and completed observations. On a real host, validate standalone runtime-check, existing PoE2 no-op and a synthetic candidate with Steam running and normally closed. No real configuration edits; compare pre/post synthetic hashes and empty destination.

@@ -25,13 +25,13 @@ pub enum LaunchPreviewStatus {
     ObservationChanged,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct LaunchAssignment {
     pub variable: String,
     pub path: PathBuf,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct LaunchDecision {
     pub component: String,
     pub status: String,
@@ -57,9 +57,9 @@ pub struct LaunchPreviewReport {
     pub notes: Vec<String>,
 }
 
-struct Observation {
-    parent: Metadata,
-    file: Metadata,
+pub(crate) struct Observation {
+    pub(crate) parent: Metadata,
+    pub(crate) file: Metadata,
     text: String,
 }
 
@@ -80,7 +80,7 @@ fn same_stamp(a: &Metadata, b: &Metadata) -> bool {
         && a.ctime_nsec() == b.ctime_nsec()
 }
 
-fn same_observation(a: &Observation, b: &Observation) -> bool {
+pub(crate) fn same_observation(a: &Observation, b: &Observation) -> bool {
     same_identity(&a.parent, &b.parent) && same_stamp(&a.file, &b.file) && a.text == b.text
 }
 
@@ -119,7 +119,7 @@ fn check_file(meta: &Metadata, uid: u32, parent: &Metadata) -> Result<(), &'stat
     Ok(())
 }
 
-fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static str> {
+pub(crate) fn observe(root: &Path, account: u64, uid: u32) -> Result<Observation, &'static str> {
     let parent_path = root
         .join("userdata")
         .join(account.to_string())

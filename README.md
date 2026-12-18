@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.6 live read-only launch configuration patch preview; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.7 live read-only launch configuration preflight; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -72,6 +72,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Per-game shader optimization preview | Implemented in M5.4; preserve configured paths and show eligible new path candidates |
 | Launch-option edit and rollback | M5.5 generated disposable fixture only; exact scoped edit, backup and conflict refusal |
 | Scoped launch patch preview | M5.6; reparse in memory, verify unaffected bytes and reobserve selected source; no write authorization |
+| Launch configuration preflight | M5.7; repeated read-only runtime, configuration, capacity and library observations; no apply |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -282,6 +283,15 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Read-only launch configuration preflight (M5.7)
+
+```sh
+cacheshift runtime-check
+cacheshift launch-preflight 2694490 --backend vkd3d --nvidia
+```
+
+Preflight repeats current inventory, scoped in-memory patch verification, runtime observations and configuration-volume/access checks. Existing valid overrides are preserved; a no-op is reported as NotApplicable. Active Steam/Wine/Proton or unverified process observations, unavailable libraries, and hard safety blockers remain distinct. Even ObservedChecksPassed does not mean exclusive access or permission to write. See [launch preflight](docs/LAUNCH-PREFLIGHT.md).
 
 ### Read-only launch configuration patch preview (M5.6)
 

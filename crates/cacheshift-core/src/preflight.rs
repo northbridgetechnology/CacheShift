@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
-    io::ErrorKind,
+    io::{self, ErrorKind, Read},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
@@ -287,7 +287,70 @@ fn runtime_snapshot(uid: u32) -> Result<RuntimeObservation, String> {
 }
 
 fn runtime_snapshot_at(proc: &Path, uid: u32) -> Result<RuntimeObservation, String> {
-    runtime_snapshot_with(proc, uid, |path| fs::read(path))
+    runtime_snapshot_with(proc, uid, read_bounded_environment)
+}
+
+// Environment values never leave the process observer. Refuse oversized
+// initial environments rather than silently truncating possible markers.
+const MAX_RUNTIME_ENVIRONMENT: u64 = 1024 * 1024;
+
+fn read_bounded_environment(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_RUNTIME_ENVIRONMENT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_RUNTIME_ENVIRONMENT {
+        return Err(io::Error::new(ErrorKind::InvalidData, "process environment exceeds observation bound"));
+    }
+    Ok(bytes)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeStatus {
+    Active,
+    Unverified,
+    NoMatchingProcessObserved,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RuntimeCheckReport {
+    pub schema_version: u32,
+    pub status: RuntimeStatus,
+    pub active_pids: Vec<u32>,
+    pub uninspectable_pids: Vec<u32>,
+    pub corroborated_session_pids: Vec<u32>,
+    pub detail: String,
+    pub write_authorized: bool,
+}
+
+fn runtime_report(observation: Result<RuntimeObservation, String>) -> RuntimeCheckReport {
+    match observation {
+        Ok(observed) => {
+            let status = if !observed.active.is_empty() {
+                RuntimeStatus::Active
+            } else if !observed.unknown.is_empty() {
+                RuntimeStatus::Unverified
+            } else {
+                RuntimeStatus::NoMatchingProcessObserved
+            };
+            let detail = observed.detail();
+            RuntimeCheckReport {
+                schema_version: 1, status, active_pids: observed.active, uninspectable_pids: observed.unknown,
+                corroborated_session_pids: observed.protected, detail, write_authorized: false,
+            }
+        }
+        Err(_) => RuntimeCheckReport {
+            schema_version: 1, status: RuntimeStatus::Unverified, active_pids: vec![], uninspectable_pids: vec![],
+            corroborated_session_pids: vec![], detail: "Visible process enumeration failed; runtime state unverified.".into(),
+            write_authorized: false,
+        },
+    }
+}
+
+/// Observe current same-user process evidence only. No signal, lock or shutdown.
+pub fn runtime_check() -> Result<RuntimeCheckReport, String> {
+    Ok(runtime_report(runtime_snapshot(current_uid()?)))
 }
 
 fn runtime_snapshot_with(
@@ -695,6 +758,30 @@ pub fn preflight(
 mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn public_runtime_report_distinguishes_active_unknown_and_observed_absence() {
+        let active = runtime_report(Ok(RuntimeObservation { active: vec![1], unknown: vec![2], protected: vec![3] }));
+        assert_eq!(active.status, RuntimeStatus::Active);
+        assert_eq!(active.uninspectable_pids, vec![2]);
+        assert!(!active.write_authorized);
+        let unknown = runtime_report(Ok(RuntimeObservation { active: vec![], unknown: vec![2], protected: vec![3] }));
+        assert_eq!(unknown.status, RuntimeStatus::Unverified);
+        let absent = runtime_report(Ok(RuntimeObservation::default()));
+        assert_eq!(absent.status, RuntimeStatus::NoMatchingProcessObserved);
+        assert!(!absent.write_authorized);
+        assert_eq!(runtime_report(Err("fixture error".into())).status, RuntimeStatus::Unverified);
+    }
+
+    #[test]
+    fn runtime_environment_read_bound_refuses_truncation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("environ");
+        fs::write(&path, b"SteamAppId=42\0").unwrap();
+        assert!(runtime_environment(&read_bounded_environment(&path).unwrap()));
+        fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(MAX_RUNTIME_ENVIRONMENT + 1).unwrap();
+        assert_eq!(read_bounded_environment(&path).unwrap_err().kind(), ErrorKind::InvalidData);
+    }
 
     #[test]
     fn detects_runtime_markers_without_using_environment_values() {
