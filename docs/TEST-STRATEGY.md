@@ -81,3 +81,5 @@ M5.8 tests all six preparation boundaries, original retained byte-for-byte, tamp
 
 
 M6.1 tests SHA-256, bounded record encoding/decoding, overlap checks and private retained bundle verification including incomplete records, scoped exact patch reconstruction and tampering. The production-data staging CLI regression uses a newly generated synthetic Steam root on the HDD and separate fast destination/state on the SSD, verifies consent and no-op/refusal, mode-0700/0600 copies, current review, stale source and corrupt retained copy. It never applies changes to Steam or creates a proposed cache directory.
+
+- M6.2: pure gate state/acknowledgement tests and protected desktop identity/no-shutdown-consent tests. Run `scripts/test-launch-gate.sh SOURCE_BASE FAST_BASE` on real supported volumes to verify acknowledgement, returning library, external install move and private-data preservation. No CI or regression invokes normal Steam shutdown.

@@ -53,3 +53,6 @@
 
 - M5.8 real-host validation: 102 tests, formatting and strict Clippy passed on CachyOS. All fourteen ext4 HDD/Btrfs NVMe CLI preparation and review scenarios passed, with hashes unchanged across inspection and corrupt staged files retained without modifying the original or backup.
 - M6.1 preview: explicit selected-account private full-config staging with separate backup consent, shared verified patch material and private non-replacing storage, synchronized intent/completion, SHA-256 and metadata/identity checks, repeated current recommendation, install/config/library and destination evidence, read-only stage review and stale/conflict refusal. No live Steam config, cache or prefix changes. Production-data CLI synthetic host regression requires an observed fast destination.
+
+- M6.1 real-host validation: 106 tests, formatting, strict Clippy and all seven synthetic HDD/NVMe stage checks passed on CachyOS, including unchanged configuration and cache destination.
+- M6.2 preview: read-only final application gate, exact current known-offline acknowledgement, stale-stage refusal after library availability or install changes, narrowly corroborated protected KDE/portal process observations, and separate explicitly approved normal native Steam shutdown request. No live apply, prefix migration, cleanup, force termination or runtime-exclusion guarantee.

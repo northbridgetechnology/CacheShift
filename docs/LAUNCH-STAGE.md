@@ -78,7 +78,7 @@ material, and obtain its own separate consent. Cooperative workspace locks do
 not prevent Steam from starting or changing configuration. Mount IDs and
 metadata can change across boots; stale stages are conservatively refused.
 No cache dirs, Steam edits, migrations, actual apply, rollback, cleanup or
-shutdown are implemented here. Synchronization calls and observations do
+shutdown are implemented by staging. See [M6.2 gate and optional normal exit](LAUNCH-GATE.md). Synchronization calls and observations do
 not prove power-loss durability or authenticity against a same-user writer.
 
 ## Validation
