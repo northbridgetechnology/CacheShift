@@ -5,6 +5,7 @@ mod fixture_journal;
 mod keyvalues;
 mod launch;
 mod launch_fixture;
+mod launch_preview;
 mod library_move;
 mod planner;
 mod preflight;
@@ -30,6 +31,7 @@ pub use fixture_journal::{
 pub use launch_fixture::{
     run_launch_fixture, LaunchFixtureReport, LaunchFixtureScenario, LaunchFixtureStatus,
 };
+pub use launch_preview::{launch_preview, LaunchAssignment, LaunchDecision, LaunchPreviewReport, LaunchPreviewStatus};
 pub use library_move::{
     capture_move_baseline, review_library_move, MoveBaseline, MoveReview, MoveStatus,
     PrefixContinuity,

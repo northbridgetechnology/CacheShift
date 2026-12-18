@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.5 disposable launch-option edit/rollback fixtures; live operations remain read-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.6 live read-only launch configuration patch preview; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -71,6 +71,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Shader cache persistence observations | Implemented in M5.3; bounded metadata snapshots and read-only comparison |
 | Per-game shader optimization preview | Implemented in M5.4; preserve configured paths and show eligible new path candidates |
 | Launch-option edit and rollback | M5.5 generated disposable fixture only; exact scoped edit, backup and conflict refusal |
+| Scoped launch patch preview | M5.6; reparse in memory, verify unaffected bytes and reobserve selected source; no write authorization |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -281,6 +282,14 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Read-only launch configuration patch preview (M5.6)
+
+```sh
+cacheshift launch-preview 2694490 --backend vkd3d --nvidia
+```
+
+This connects the shader planner to the tested pure configuration editor. It previews only eligible path additions, never changes an existing override, and supports an absent LaunchOptions field inside an existing unique app object. Existing option strings and unrelated account/app configuration are not printed. Observed duplicate installations, unsupported syntax, ambiguous identity, unsafe config files and changed evidence prevent a patch. The proposed patch is held only in memory and is not a write-authorizing artifact. See [launch preview](docs/LAUNCH-PREVIEW.md).
 
 ### Disposable launch-option configuration fixture (M5.5)
 

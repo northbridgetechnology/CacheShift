@@ -8,13 +8,13 @@ const MAX_DEPTH: usize = 64;
 #[derive(Debug, PartialEq)]
 pub(crate) enum Value {
     Text(String, Range<usize>),
-    Object(Vec<(String, Value)>),
+    Object(Vec<(String, Value)>, Option<usize>),
 }
 
 impl Value {
     pub(crate) fn object(&self) -> Option<&[(String, Value)]> {
         match self {
-            Self::Object(entries) => Some(entries),
+            Self::Object(entries, _) => Some(entries),
             _ => None,
         }
     }
@@ -49,7 +49,7 @@ impl Value {
 enum Token {
     Word(String, Range<usize>),
     Open,
-    Close,
+    Close(usize),
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
@@ -70,7 +70,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 }
             }
             '{' => tokens.push(Token::Open),
-            '}' => tokens.push(Token::Close),
+            '}' => tokens.push(Token::Close(start)),
             '"' => {
                 let mut word = String::new();
                 let mut end = None;
@@ -120,17 +120,19 @@ fn parse_object(
         return Err("KeyValues nesting limit exceeded".into());
     }
     let mut entries = Vec::new();
+    let closing;
     loop {
         let key = match tokens.get(*index) {
             Some(Token::Word(key, _)) => {
                 *index += 1;
                 key.clone()
             }
-            Some(Token::Close) if nested => {
+            Some(Token::Close(offset)) if nested => {
+                closing = Some(*offset);
                 *index += 1;
                 break;
             }
-            None if !nested => break,
+            None if !nested => { closing = None; break; },
             _ => return Err("expected key or closing brace".into()),
         };
         if key.starts_with('#') || key.starts_with('[') {
@@ -149,7 +151,7 @@ fn parse_object(
         };
         entries.push((key, value));
     }
-    Ok(Value::Object(entries))
+    Ok(Value::Object(entries, closing))
 }
 
 pub(crate) fn parse(input: &str) -> Result<Value, String> {
@@ -161,22 +163,34 @@ pub(crate) fn parse(input: &str) -> Result<Value, String> {
     parse_object(&tokens, &mut index, false, 0)
 }
 
-// Locate an existing uniquely scoped quoted string through the same parser used
-// for discovery. No reconstruction of the rest of the KeyValues file.
-pub(crate) fn quoted_field(input: &str, fields: &[&str]) -> Result<(String, Range<usize>), String> {
+// Locate one uniquely scoped quoted string, or the insertion boundary of
+// its existing enclosing object. Never create a missing enclosing object.
+pub(crate) fn field_edit_span(input: &str, fields: &[&str]) -> Result<(Option<String>, Range<usize>), String> {
     let root = parse(input)?;
+    let (field, parents) = fields.split_last().ok_or("missing field path")?;
     let mut value = &root;
-    for field in fields {
-        value = value.required(field)?;
+    for parent in parents {
+        value = value.required(parent)?;
     }
-    let Value::Text(text, span) = value else {
-        return Err("expected quoted text field".into());
+    let Value::Object(_, Some(closing)) = value else {
+        return Err("expected existing nested object".into());
     };
-    let raw = &input[span.clone()];
-    if !raw.starts_with('"') || !raw.ends_with('"') {
-        return Err("unquoted text field; manual review required".into());
+    match value.field(field)? {
+        None => Ok((None, *closing..*closing)),
+        Some(Value::Text(text, span)) => {
+            let raw = &input[span.clone()];
+            if !raw.starts_with('"') || !raw.ends_with('"') {
+                return Err("unquoted text field; manual review required".into());
+            }
+            Ok((Some(text.clone()), span.clone()))
+        }
+        Some(_) => Err("expected quoted text field".into()),
     }
-    Ok((text.clone(), span.clone()))
+}
+
+pub(crate) fn quoted_field(input: &str, fields: &[&str]) -> Result<(String, Range<usize>), String> {
+    let (text, span) = field_edit_span(input, fields)?;
+    Ok((text.ok_or("missing quoted field")?, span))
 }
 
 pub(crate) fn read(path: &Path) -> Result<Value, String> {

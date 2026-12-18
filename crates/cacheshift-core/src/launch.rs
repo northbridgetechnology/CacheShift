@@ -194,9 +194,9 @@ fn settings_from_options(raw: &str) -> Result<LiteralSettings, String> {
     Ok(settings)
 }
 
-// Fixture-only pure edit. Preserve the entire existing launch string, except
+// Pure literal edit; not authorization to modify configuration. Preserve the entire existing launch string, except
 // inserting the new assignment. Refuse more than the supported literal subset.
-pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<String, String> {
+pub(crate) fn add_literal_path(raw: &str, key: &str, path: &Path) -> Result<String, String> {
     let settings = settings_from_options(raw)?;
     if settings.other_assignments
         || settings.paths.contains_key(key)
@@ -221,7 +221,7 @@ pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<Stri
     {
         return Err("disabled cache or conflicting DXVK generation".into());
     }
-    let value = path.to_str().ok_or("non-UTF-8 fixture path")?;
+    let value = path.to_str().ok_or("non-UTF-8 candidate path")?;
     if !path.is_absolute()
         || path == Path::new("/")
         || value.len() > 4096
@@ -232,7 +232,7 @@ pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<Stri
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"/._- ".contains(&c))
     {
-        return Err("unsupported literal fixture path".into());
+        return Err("unsupported literal candidate path".into());
     }
     let assignment = format!("{key}=\"{value}\"");
     let trimmed = raw.trim_start_matches([' ', '\t']);
@@ -265,6 +265,50 @@ pub(crate) fn add_fixture_path(raw: &str, key: &str, path: &Path) -> Result<Stri
         return Err("edited settings did not round-trip".into());
     }
     Ok(changed)
+}
+
+// The fixture harness and live read-only preview share this pure operation.
+// The result is never serialized or logged by the live preview.
+pub(crate) struct ConfigPatch {
+    pub text: String,
+    pub field_existed: bool,
+}
+
+pub(crate) fn preview_config(
+    original: &str,
+    app_id: u32,
+    assignments: &[(&str, &Path)],
+) -> Result<ConfigPatch, String> {
+    let id = app_id.to_string();
+    let fields = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", &id, "LaunchOptions"];
+    let (old, span) = keyvalues::field_edit_span(original, &fields)?;
+    let field_existed = old.is_some();
+    let mut value = old.unwrap_or_default();
+    settings_from_options(&value)?;
+    if assignments.is_empty() {
+        return Ok(ConfigPatch { text: original.to_owned(), field_existed });
+    }
+    for (key, path) in assignments {
+        value = add_literal_path(&value, key, path)?;
+    }
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    let replacement = if field_existed {
+        format!("\"{escaped}\"")
+    } else {
+        // Insert only one quoted field before the existing object's close.
+        // Inline spaces avoid introducing mixed line endings.
+        format!(" \"LaunchOptions\" \"{escaped}\" ")
+    };
+    let mut text = original.to_owned();
+    text.replace_range(span.clone(), &replacement);
+    let (actual, _) = keyvalues::quoted_field(&text, &fields)?;
+    if actual != value
+        || original[..span.start] != text[..span.start]
+        || original[span.end..] != text[span.start + replacement.len()..]
+    {
+        return Err("scoped patch failed independent reparse or byte comparison".into());
+    }
+    Ok(ConfigPatch { text, field_existed })
 }
 
 pub(crate) fn inspect(root: &Path, app_id: u32, selected: Option<u64>) -> LaunchEvidence {

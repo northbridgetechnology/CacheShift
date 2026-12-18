@@ -74,16 +74,11 @@ pub struct LaunchFixtureReport {
 }
 
 fn edited_config(original: &str, key: &str, path: &Path) -> Result<String, String> {
-    let (old, span) = keyvalues::quoted_field(original, &FIELD)?;
-    let new = launch::add_fixture_path(&old, key, path)?;
-    let escaped = new.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut changed = original.to_owned();
-    changed.replace_range(span, &format!("\"{escaped}\""));
-    let (actual, _) = keyvalues::quoted_field(&changed, &FIELD)?;
-    if actual != new {
-        return Err("scoped value did not round-trip".into());
+    let patch = launch::preview_config(original, APP_ID, &[(key, path)])?;
+    if !patch.field_existed {
+        return Err("fixture expected an existing quoted launch field".into());
     }
-    Ok(changed)
+    Ok(patch.text)
 }
 
 fn same_identity(a: &Metadata, b: &Metadata) -> bool {
@@ -451,31 +446,31 @@ mod tests {
             "%command% %command%",
         ] {
             assert!(
-                launch::add_fixture_path(raw, launch::VKD3D_PATH, p).is_err(),
+                launch::add_literal_path(raw, launch::VKD3D_PATH, p).is_err(),
                 "{raw}"
             );
         }
-        assert!(launch::add_fixture_path(
+        assert!(launch::add_literal_path(
             "__GL_SHADER_DISK_CACHE=0 %command%",
             launch::NVIDIA_PATH,
             p
         )
         .is_err());
         assert!(
-            launch::add_fixture_path("DXVK_STATE_CACHE=0 %command%", launch::DXVK_PATH, p).is_err()
+            launch::add_literal_path("DXVK_STATE_CACHE=0 %command%", launch::DXVK_PATH, p).is_err()
         );
-        assert!(launch::add_fixture_path(
+        assert!(launch::add_literal_path(
             "%command%",
             launch::VKD3D_PATH,
             Path::new("/cache/%command%")
         )
         .is_err());
         assert_eq!(
-            launch::add_fixture_path("", launch::VKD3D_PATH, p).unwrap(),
+            launch::add_literal_path("", launch::VKD3D_PATH, p).unwrap(),
             "VKD3D_SHADER_CACHE_PATH=\"/fixture/cache\" %command%"
         );
         assert_eq!(
-            launch::add_fixture_path("  %command% -foo", launch::VKD3D_PATH, p).unwrap(),
+            launch::add_literal_path("  %command% -foo", launch::VKD3D_PATH, p).unwrap(),
             "VKD3D_SHADER_CACHE_PATH=\"/fixture/cache\"   %command% -foo"
         );
     }

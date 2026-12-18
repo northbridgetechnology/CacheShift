@@ -1,4 +1,4 @@
-use cacheshift_core::{
+use cacheshift_core::{launch_preview, LaunchPreviewStatus,
     app_class, capture_move_baseline, inspect_fixture_journal, plan, preflight,
     reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move, run_copy_fixture,
     run_launch_fixture, run_rollback_fixture, run_switch_fixture, run_transaction_fixture, scan,
@@ -243,6 +243,25 @@ enum Command {
     },
     /// Preview private shader-cache location choices; no writes or launch-option editing.
     ShaderPlan {
+        app_id: u32,
+        #[arg(long, value_enum, default_value = "balanced")]
+        profile: ProfileArg,
+        #[arg(long, value_enum, default_value = "unknown")]
+        backend: BackendArg,
+        /// Explicitly request a candidate NVIDIA driver path if a proprietary NVIDIA driver is observed.
+        #[arg(long)]
+        nvidia: bool,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+        #[arg(long)]
+        reserve_gib: Option<u64>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<u64>,
+    },
+    /// Verify a scoped proposed launch configuration patch in memory; strictly read-only.
+    LaunchPreview {
         app_id: u32,
         #[arg(long, value_enum, default_value = "balanced")]
         profile: ProfileArg,
@@ -1384,6 +1403,54 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 json(&plan)?;
             } else {
                 shader_plan_text(&plan);
+            }
+        }
+        Command::LaunchPreview {
+            app_id,
+            profile,
+            backend,
+            nvidia,
+            destination,
+            reserve_gib,
+            library,
+            account,
+        } => {
+            let game = select_game(&inventory, app_id, library.as_ref())?;
+            let report = launch_preview(
+                &inventory,
+                game,
+                ShaderPlanOptions {
+                    profile: profile.into(),
+                    backend: backend.into(),
+                    nvidia,
+                    destination,
+                    reserve_gib,
+                    account,
+                },
+            )?;
+            if matches!(cli.format, Format::Json) {
+                json(&report)?;
+            } else {
+                println!("Launch configuration preview: {} ({}) | {:?}", report.name, report.app_id, report.status);
+                println!("{}", report.reason);
+                println!("Account: {:?}", report.account);
+                println!("Existing quoted launch field: {:?}", report.existing_launch_field);
+                println!("Outside-scope bytes unchanged: {}", report.outside_scope_unchanged);
+                println!("Source reobserved unchanged: {}", report.source_reobserved_unchanged);
+                println!("Observed/proposed config bytes: {:?} / {:?}", report.config_bytes_before, report.config_bytes_after);
+                for decision in &report.decisions {
+                    println!("{}: {}", decision.component, decision.status);
+                }
+                for assignment in &report.assignments {
+                    println!("Candidate only: {} = {}", assignment.variable, assignment.path.display());
+                }
+                for note in &report.notes {
+                    println!("- {note}");
+                }
+                println!("Read-only; no write authorization.");
+            }
+            if matches!(report.status, LaunchPreviewStatus::ReviewRequired | LaunchPreviewStatus::ObservationChanged) {
+                return Ok(ExitCode::from(2));
             }
         }
         Command::Plan {
