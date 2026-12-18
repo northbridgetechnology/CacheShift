@@ -1,12 +1,12 @@
 use cacheshift_core::{
-    app_class, capture_move_baseline, inspect_fixture_journal, launch_preflight, launch_preview,
+    app_class, capture_move_baseline, inspect_fixture_journal, inspect_launch_preparation, launch_preflight, launch_preview,
     plan, preflight, reconcile_fixture_journal, reconcile_recovery_fixture, review_library_move,
-    run_copy_fixture, run_launch_fixture, run_rollback_fixture, run_switch_fixture,
+    run_copy_fixture, run_launch_fixture, run_launch_preparation_fixture, run_rollback_fixture, run_switch_fixture,
     run_transaction_fixture, runtime_check, scan, shader_compare, shader_plan, shader_report,
     shader_runtime, shader_snapshot, track_add, track_list, track_rebind_with_offline_ack,
     track_review, CopyFixtureReport, FixtureStop, Game, GraphicsBackend, Inventory, JournalReport,
     JournalStage, LaunchFixtureScenario, LaunchFixtureStatus, LaunchPreflightStatus,
-    LaunchPreviewStatus, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
+    LaunchPreviewStatus, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop, Library, MoveReview, MoveStatus, Plan, PreflightReport, PreflightStatus,
     Profile, ReconciliationReport, ReconciliationStatus, RecoveryStatus, RollbackFixtureReport,
     RollbackStage, RollbackStop, RuntimeStatus, ShaderComparison, ShaderPlan, ShaderPlanOptions,
     ShaderReport, ShaderRuntimeReport, SwitchFixtureReport, SwitchStage, SwitchStop,
@@ -89,6 +89,29 @@ impl From<LaunchScenarioArg> for LaunchFixtureScenario {
             LaunchScenarioArg::AfterBackup => Self::AfterBackup,
             LaunchScenarioArg::AfterApply => Self::AfterApply,
             LaunchScenarioArg::Conflict => Self::Conflict,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LaunchPreparationArg {
+    Prepared,
+    AfterIntent,
+    AfterBackupBeforeRecord,
+    AfterBackup,
+    AfterStageBeforeRecord,
+    AfterStage,
+}
+
+impl From<LaunchPreparationArg> for LaunchPreparationStop {
+    fn from(value: LaunchPreparationArg) -> Self {
+        match value {
+            LaunchPreparationArg::Prepared => Self::Prepared,
+            LaunchPreparationArg::AfterIntent => Self::AfterIntent,
+            LaunchPreparationArg::AfterBackupBeforeRecord => Self::AfterBackupBeforeRecord,
+            LaunchPreparationArg::AfterBackup => Self::AfterBackup,
+            LaunchPreparationArg::AfterStageBeforeRecord => Self::AfterStageBeforeRecord,
+            LaunchPreparationArg::AfterStage => Self::AfterStage,
         }
     }
 }
@@ -329,6 +352,18 @@ enum Command {
         reserve_gib: Option<u64>,
         #[arg(long)]
         account: Option<u64>,
+    },
+    /// Generate and durably prepare a synthetic launch transaction; never switch files.
+    LaunchPrepareFixture {
+        #[arg(long)]
+        parent: PathBuf,
+        #[arg(long, value_enum, default_value = "prepared")]
+        stop: LaunchPreparationArg,
+    },
+    /// Reobserve a retained generated launch-preparation fixture without mutations.
+    LaunchPrepareInspect {
+        #[arg(long)]
+        workspace: PathBuf,
     },
     /// Exercise a generated scoped configuration edit, backup and rollback; fixture only.
     LaunchFixture {
@@ -979,7 +1014,49 @@ fn tracking_text(report: &TrackingSummary) {
     println!("Observation tracking only; no adoption, live migration or Steam writes.");
 }
 
+fn launch_preparation_text(report: &LaunchPreparationReport) {
+    println!("Disposable launch preparation: {:?}", report.status);
+    println!("Workspace: {}", report.workspace.display());
+    println!("Recorded checkpoints: {}", report.recorded_checkpoints);
+    println!("Original verified: {}", report.original_verified);
+    println!("Backup bytes observed matching: {}", report.backup_verified);
+    println!("Staged bytes observed matching: {}", report.staged_verified);
+    println!("{}", report.detail);
+    for note in &report.notes {
+        println!("- {note}");
+    }
+    println!("No live apply or recovery authorization.");
+}
+
 fn run(cli: Cli) -> Result<ExitCode, String> {
+    let preparation_report = match &cli.command {
+        Command::LaunchPrepareFixture { parent, stop } => {
+            if cli.steam_root.is_some() {
+                return Err("launch-prepare-fixture does not accept --steam-root or existing config".into());
+            }
+            Some(run_launch_preparation_fixture(parent, (*stop).into())?)
+        }
+        Command::LaunchPrepareInspect { workspace } => {
+            if cli.steam_root.is_some() {
+                return Err("launch-prepare-inspect does not accept --steam-root or existing config".into());
+            }
+            Some(inspect_launch_preparation(workspace)?)
+        }
+        _ => None,
+    };
+    if let Some(report) = preparation_report {
+        if matches!(cli.format, Format::Json) {
+            json(&report)?;
+        } else {
+            launch_preparation_text(&report);
+        }
+        return Ok(if report.status == LaunchPreparationStatus::Prepared {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
+    }
+
     if matches!(&cli.command, Command::RuntimeCheck) {
         if cli.steam_root.is_some() {
             return Err("runtime-check observes the invoking user's visible processes; --steam-root is not accepted".into());
@@ -1326,6 +1403,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         | Command::MoveSnapshot { .. }
         | Command::MoveReview { .. }
         | Command::LaunchFixture { .. }
+        | Command::LaunchPrepareFixture { .. }
+        | Command::LaunchPrepareInspect { .. }
         | Command::CopyFixture { .. }
         | Command::TransactionFixture { .. }
         | Command::JournalInspect { .. }

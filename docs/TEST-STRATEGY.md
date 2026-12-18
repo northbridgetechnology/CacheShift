@@ -75,3 +75,6 @@ M5.6 refinement explicitly tests rejection of group/world-writable configuration
 
 
 M5.7 tests bounded initial-environment reads and runtime status precedence, config-volume advisory capacity arithmetic, same supported writable mount and stale/external mount refusal, and the distinction between hard blocks, runtime uncertainty, inventory uncertainty and completed observations. On a real host, validate standalone runtime-check, existing PoE2 no-op and a synthetic candidate with Steam running and normally closed. No real configuration edits; compare pre/post synthetic hashes and empty destination.
+
+
+M5.8 tests all six preparation boundaries, original retained byte-for-byte, tampered/recreated payloads, record gaps and malformed records, unexpected files and nonblocking cooperative-lock conflicts. The cross-filesystem script exercises all six CLI preparation/inspection statuses on each specified volume and verifies retained file SHA-256 integrity before and after inspection, plus an intentional corruption in a generated staged file. No live Steam data, source switch or recovery writes.

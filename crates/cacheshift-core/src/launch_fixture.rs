@@ -1,5 +1,9 @@
 //! Generated, disposable configuration edits only. No existing Steam file or
 //! user-supplied launch string can be passed to this write-capable harness.
+mod preparation;
+
+pub use preparation::{inspect_launch_preparation, run_launch_preparation_fixture, LaunchPreparationReport, LaunchPreparationStatus, LaunchPreparationStop};
+
 use crate::{keyvalues, launch, planner, preflight};
 use rustix::fs::{open, openat, renameat_with, Mode, OFlags, RenameFlags};
 use serde::Serialize;
@@ -121,6 +125,10 @@ fn error(e: impl std::fmt::Display) -> String {
 
 impl Workspace {
     fn new(parent: &Path) -> Result<Self, String> {
+        Self::new_with_prefix(parent, "cacheshift-launch.")
+    }
+
+    fn new_with_prefix(parent: &Path, prefix: &str) -> Result<Self, String> {
         let uid = preflight::current_uid()?;
         if planner::existing_ancestor(parent)? != parent
             || fs::canonicalize(parent).map_err(error)? != parent
@@ -132,7 +140,7 @@ impl Workspace {
             return Err("Fixture parent must be owned by the invoking user with mode 0700".into());
         }
         let path = tempfile::Builder::new()
-            .prefix("cacheshift-launch.")
+            .prefix(prefix)
             .permissions(Permissions::from_mode(0o700))
             .tempdir_in(parent)
             .map_err(error)?

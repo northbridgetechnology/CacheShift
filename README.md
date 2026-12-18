@@ -4,7 +4,7 @@
 
 CacheShift is an offline-first, open-source Linux gaming storage and cache management utility built in Rust. It is designed for gamers with Steam libraries spanning mechanical hard drives, SSDs and NVMe drives, who want to manage compatibility data and caches without moving entire game installations.
 
-**Status:** early development — M5.7 live read-only launch configuration preflight; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
+**Status:** early development — M5.8 disposable launch transaction preparation; write operations remain fixture-only. Native Steam on Arch Linux/CachyOS is the first target. A native egui desktop application is planned. MIT licensed.
 
 ## Why CacheShift exists
 
@@ -73,6 +73,7 @@ A Proton prefix is **not** simply a disposable cache. It may contain game saves,
 | Launch-option edit and rollback | M5.5 generated disposable fixture only; exact scoped edit, backup and conflict refusal |
 | Scoped launch patch preview | M5.6; reparse in memory, verify unaffected bytes and reobserve selected source; no write authorization |
 | Launch configuration preflight | M5.7; repeated read-only runtime, configuration, capacity and library observations; no apply |
+| Launch transaction preparation | M5.8 generated fixture only; synchronized backup/stage records, cooperative lock and read-only reconciliation |
 | Existing manually optimized game adoption | Review only; no adoption writes |
 | Manual library registration, batch planning, migration, launch-option editing | Planned |
 | Native GUI, quick/advanced workflows, monitoring, recovery and rollback | Planned |
@@ -283,6 +284,17 @@ cargo run --locked -p cacheshift-cli -- plan 2694490 --profile balanced
 - [README and media release checklist](docs/README-RELEASE-CHECKLIST.md) — documentation acceptance criteria, including real GUI screenshots, CLI demonstrations and migration/rollback GIFs.
 
 Actual screenshots and demos will be added as the corresponding features are implemented and validated. No mockup is presented as a working feature.
+
+### Disposable launch transaction preparation (M5.8)
+
+```sh
+PARENT=$(mktemp -d "$HOME/.local/share/cacheshift-prepare-test.XXXXXXXX")
+cacheshift launch-prepare-fixture --parent "$PARENT"
+# Use the exact Workspace path reported by the command:
+cacheshift launch-prepare-inspect --workspace /absolute/generated/workspace
+```
+
+Six synthetic preparation boundaries distinguish a recorded intent, verified or unrecorded backup/stage, and completed preparation. Every generated file is retained; the original is never switched. The inspector uses a shared cooperative lock and independently verifies current file bytes, metadata, records and mount evidence. It refuses conflicting evidence and does not recover or apply changes. See [launch preparation](docs/LAUNCH-PREPARATION.md) and the reproducible cross-filesystem regression script.
 
 ### Read-only launch configuration preflight (M5.7)
 
